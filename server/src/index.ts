@@ -13,6 +13,7 @@ import { DATA_DIR } from './paths.js';
 import { createWebAuthMiddleware } from './web-auth.js';
 import { createLogger } from './logger.js';
 import { automaticInstances } from './instances.js';
+import { createHealthHandler } from './health.js';
 
 const PORT = parseIntegerEnv('PORT', 3000, 1, 65_535);
 const FETCH_MINUTES = parseIntegerEnv('FETCH_MINUTES', 15, 1, 24 * 60);
@@ -94,7 +95,13 @@ async function main() {
   log('Starting Nitter server...');
   log(`Config: PORT=${PORT}, FETCH_MINUTES=${FETCH_MINUTES}, LOG_LEVEL=${process.env.LOG_LEVEL || 'info'}, API_KEY=${API_KEY ? '(set)' : '(not set)'}, WEB_AUTH=${WEB_USERNAME ? '(set)' : '(not set)'}`);
 
-  const fetcher = new Fetcher();
+  const restartAfterStall = (error: Error) => {
+    // A stuck operation may still exist. Exit rather than overlapping it with
+    // new workers; Docker's restart policy starts a clean process and browser.
+    log.error(`Restarting after stalled refresh/browser: ${error.message}`);
+    process.exit(1);
+  };
+  const fetcher = new Fetcher(undefined, { onBrowserStall: restartAfterStall });
   await fetcher.start();
   log('Fetcher initialized');
   try {
@@ -108,7 +115,9 @@ async function main() {
 
   const imageCache = new ImageCache(fetcher);
 
-  const scheduler = new Scheduler(fetcher, imageCache, FETCH_MINUTES);
+  const scheduler = new Scheduler(fetcher, imageCache, FETCH_MINUTES, {
+    onStall: restartAfterStall,
+  });
   scheduler.start();
   log('Scheduler started');
 
@@ -131,10 +140,7 @@ async function main() {
     next();
   });
 
-  app.get('/health', (_req, res) => {
-    const ok = fetcher.isReady;
-    res.status(ok ? 200 : 503).json({ ok });
-  });
+  app.get('/health', createHealthHandler(fetcher, scheduler));
 
   const router = createRouter(fetcher, scheduler, imageCache, PROXY_SECRET);
   app.use('/api', authMiddleware, router);

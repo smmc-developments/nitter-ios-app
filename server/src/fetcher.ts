@@ -7,10 +7,13 @@ import { isAllowedImageUrl } from './image-cache.js';
 import { MediaNotFoundError } from './media-errors.js';
 import { InstanceUnavailableError } from './upstream-errors.js';
 import { inspectNitterPage } from './nitter-page.js';
+import { OperationTimeoutError, withTimeout } from './async-control.js';
 
 const CDP_PORT = parseInt(process.env.CDP_PORT || '9222');
 const MAX_MEDIA_REDIRECTS = 5;
 const MAX_PAGE_REDIRECTS = 5;
+const SESSION_TIMEOUT_MS = 95_000; // navigation + challenge polling + bounded cleanup
+const PAGE_CLOSE_TIMEOUT_MS = 5_000;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
 const log = createLogger('fetcher');
@@ -18,6 +21,10 @@ const log = createLogger('fetcher');
 export interface FetchedPage {
   html: string;
   baseUrl: string;
+}
+
+interface FetcherOptions {
+  onBrowserStall?: (error: Error) => void;
 }
 
 function findChromePath(): string {
@@ -79,12 +86,16 @@ export class Fetcher {
   private sessions = new Set<string>();
   private sessionPromises = new Map<string, Promise<void>>();
   private userAgent = 'Mozilla/5.0';
+  private browserStalled = false;
+  private stopping = false;
 
-  constructor(private instances = new NitterInstances()) {}
+  constructor(private instances = new NitterInstances(), private options: FetcherOptions = {}) {}
 
   get nitterBaseUrls(): readonly string[] { return this.instances.baseUrls; }
 
   async start() {
+    this.stopping = false;
+    this.browserStalled = false;
     log('initializing...');
     log(this.instances.automatic
       ? 'Nitter instance mode: automatic — xnotme discovery and timeout failover enabled'
@@ -125,6 +136,7 @@ export class Fetcher {
       this.sessions.clear();
       this.context = null;
       log.warn(`Chrome process exited: code=${code} signal=${signal}`);
+      if (!this.stopping) this.markBrowserStalled(new Error('Chrome process exited unexpectedly'));
     });
 
     // Wait for Chrome to start its CDP server
@@ -159,6 +171,9 @@ export class Fetcher {
 
     log('Connecting Playwright over CDP...');
     const browser = await chromium.connectOverCDP(`http://127.0.0.1:${CDP_PORT}`);
+    browser.on('disconnected', () => {
+      if (!this.stopping) this.markBrowserStalled(new Error('Browser DevTools connection disconnected'));
+    });
     const contexts = browser.contexts();
     log(`Browser has ${contexts.length} existing context(s)`);
     this.context = contexts[0] || await browser.newContext();
@@ -175,6 +190,7 @@ export class Fetcher {
 
   async stop() {
     log('Stopping...');
+    this.stopping = true;
     this.ready = false;
     this.sessions.clear();
     if (this.context) {
@@ -201,6 +217,15 @@ export class Fetcher {
     return this.context;
   }
 
+  private markBrowserStalled(error: Error) {
+    if (this.browserStalled) return;
+    this.browserStalled = true;
+    this.ready = false;
+    this.sessions.clear();
+    log.error(`Browser recovery required: ${errorMessage(error)}`);
+    this.options.onBrowserStall?.(error);
+  }
+
   async ensureSession(forceRefresh = false, baseUrl?: string, path = '/'): Promise<void> {
     if (!this.ready || !this.context) throw new Error('Fetcher not started');
     if (!baseUrl) {
@@ -225,7 +250,11 @@ export class Fetcher {
     const existing = this.sessionPromises.get(baseUrl);
     if (existing) return existing;
 
-    const promise = this.solveChallenge(path, baseUrl).catch(error => {
+    const promise = withTimeout(
+      signal => this.solveChallenge(path, baseUrl, signal),
+      SESSION_TIMEOUT_MS,
+      `Browser session bootstrap timed out after ${SESSION_TIMEOUT_MS / 1_000}s for ${baseUrl}${path.split('?')[0]}`,
+    ).catch(error => {
       throw new PageRequestError(`Session bootstrap failed for ${baseUrl}: ${errorMessage(error)}`,
         error instanceof PageRequestError ? error.baseUrl : baseUrl);
     });
@@ -489,7 +518,7 @@ export class Fetcher {
     }
   }
 
-  private async solveChallenge(path: string, baseUrl: string): Promise<void> {
+  private async solveChallenge(path: string, baseUrl: string, signal = new AbortController().signal): Promise<void> {
     if (!this.context) throw new Error('Fetcher not started');
 
     const url = `${baseUrl}${path}`;
@@ -498,9 +527,30 @@ export class Fetcher {
     log(`Browser challenge bootstrap fetching ${original.origin}${displayPath}`);
     const startTime = Date.now();
 
-    const page = await this.context.newPage();
-    log(`Page opened for ${displayPath}`);
+    const creationAborted = () => this.markBrowserStalled(new Error(`Browser page creation timed out for ${original.origin}${displayPath}`));
+    signal.throwIfAborted();
+    signal.addEventListener('abort', creationAborted, { once: true });
+    let page;
     try {
+      page = await this.context.newPage();
+    } finally {
+      signal.removeEventListener('abort', creationAborted);
+    }
+    log(`Page opened for ${displayPath}`);
+    let closing: Promise<void> | undefined;
+    const closePage = () => closing ??= withTimeout(
+      () => page.close(), PAGE_CLOSE_TIMEOUT_MS,
+      `Browser page cleanup timed out for ${original.origin}${displayPath}`,
+    ).catch(error => {
+      if (error instanceof OperationTimeoutError) this.markBrowserStalled(error);
+      throw error;
+    });
+    const abort = () => { void closePage().catch(error => log.warn(errorMessage(error))); };
+    try {
+      // A newPage call can itself finish after the outer deadline. Close that
+      // late page instead of resuming an abandoned session bootstrap.
+      signal.throwIfAborted();
+      signal.addEventListener('abort', abort, { once: true });
       await page.route('**/*', route => {
         const request = route.request();
         if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
@@ -510,7 +560,9 @@ export class Fetcher {
         }
         return route.continue();
       });
+      signal.throwIfAborted();
       const response = await page.goto(url, { waitUntil: 'commit', timeout: 30_000 });
+      signal.throwIfAborted();
       if (response?.status() === 418) {
         throw new PageRequestError(`Nitter blocked browser session bootstrap for ${original.origin}${displayPath} (HTTP 418)`, baseUrl);
       }
@@ -518,8 +570,10 @@ export class Fetcher {
 
       for (let i = 0; i < 30; i++) {
         await page.waitForTimeout(2_000);
+        signal.throwIfAborted();
         try {
           const state = inspectNitterPage(await page.content());
+          signal.throwIfAborted();
           const current = new URL(page.url());
           const source = this.instanceBaseUrl(current);
           log(`[${displayPath}] poll ${i + 1}: title = "${state.title}"`);
@@ -547,7 +601,8 @@ export class Fetcher {
       const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
       throw new Error(`Challenge did not solve for ${displayPath} within 60s (elapsed: ${elapsed}s)`);
     } finally {
-      await page.close().catch(() => {});
+      signal.removeEventListener('abort', abort);
+      await closePage();
     }
   }
 }

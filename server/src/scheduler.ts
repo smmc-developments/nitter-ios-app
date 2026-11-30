@@ -9,7 +9,8 @@ import {
 import { cursorPath, hasTimelineOverlap, selectAccountsForCycle } from './scheduling.js';
 import type { ImageCache } from './image-cache.js';
 import { createLogger, errorMessage } from './logger.js';
-import { isInstanceFailure } from './upstream-errors.js';
+import { InstanceUnavailableError, isInstanceFailure } from './upstream-errors.js';
+import { abortable } from './async-control.js';
 
 const CONCURRENCY = parsePositiveInt(process.env.FETCH_CONCURRENCY, 2);
 const REQUEST_START_INTERVAL_MS = parsePositiveInt(process.env.FETCH_START_INTERVAL_MS, 1_000);
@@ -17,8 +18,14 @@ const MAX_ACCOUNTS_PER_CYCLE = parsePositiveInt(process.env.MAX_ACCOUNTS_PER_CYC
 const MAX_PAGES_PER_ACCOUNT = parsePositiveInt(process.env.MAX_PAGES_PER_ACCOUNT, 5);
 const INCLUDE_REPLIES = process.env.INCLUDE_REPLIES !== 'false';
 const MAX_PARENT_ENRICHMENTS = parsePositiveInt(process.env.MAX_PARENT_ENRICHMENTS, 20);
+const STALL_TIMEOUT_MS = 15 * 60_000;
 
 const log = createLogger('scheduler');
+
+interface SchedulerOptions {
+  stallTimeoutMs?: number;
+  onStall?: (error: Error) => void;
+}
 
 export class Scheduler {
   private fetcher: Fetcher;
@@ -28,11 +35,19 @@ export class Scheduler {
   private running = false;
   private nextRequestAt = 0;
   private rateLimitedUntil = 0;
+  private watchdog: ReturnType<typeof setTimeout> | null = null;
+  private cycleAbort: AbortController | null = null;
+  private lastProgressAt: number | null = null;
+  private stalled = false;
+  private stallTimeoutMs: number;
+  private onStall: (error: Error) => void;
 
-  constructor(fetcher: Fetcher, imageCache: ImageCache, intervalMinutes = 15) {
+  constructor(fetcher: Fetcher, imageCache: ImageCache, intervalMinutes = 15, options: SchedulerOptions = {}) {
     this.fetcher = fetcher;
     this.imageCache = imageCache;
     this.intervalMs = intervalMinutes * 60_000;
+    this.stallTimeoutMs = options.stallTimeoutMs ?? STALL_TIMEOUT_MS;
+    this.onStall = options.onStall ?? (() => {});
     log(`Initialized — interval: ${intervalMinutes}m (${this.intervalMs}ms)`);
   }
 
@@ -51,18 +66,40 @@ export class Scheduler {
       log('Timer cleared');
     }
     this.timer = null;
+    this.clearWatchdog();
+    this.cycleAbort?.abort(new Error('Scheduler stopped'));
   }
 
   get isRunning() {
     return this.running;
   }
 
+  get isHealthy() {
+    return !this.stalled && (!this.running || this.lastProgressAt === null
+      || Date.now() - this.lastProgressAt < this.stallTimeoutMs);
+  }
+
+  get status() {
+    return {
+      running: this.running,
+      stalled: !this.isHealthy,
+      lastProgressAt: this.lastProgressAt === null ? null : new Date(this.lastProgressAt).toISOString(),
+    };
+  }
+
   async run(fullRefresh = false) {
+    // A timed-out browser operation may still be pending. Do not overlap a new
+    // cycle with it; production's onStall callback restarts the process.
+    if (this.stalled) throw new InstanceUnavailableError('Refresh stalled; service restart required');
     if (this.running) {
       log('Already running — skipping');
       return;
     }
     this.running = true;
+    const controller = new AbortController();
+    this.cycleAbort = controller;
+    const signal = controller.signal;
+    this.progress();
     const cycleStart = Date.now();
     try {
       const allAccounts = listAccounts();
@@ -90,7 +127,8 @@ export class Scheduler {
 
         while (path && page < MAX_PAGES_PER_ACCOUNT && !seenPaths.has(path)) {
           seenPaths.add(path);
-          const { html, baseUrl } = await this.fetchPageWithRetry(path, account.username);
+          const { html, baseUrl } = await this.fetchPageWithRetry(path, account.username, signal);
+          signal.throwIfAborted();
           const result = parseTimeline(html, account.username, baseUrl);
           if (page === 0) profile = result.account;
           // `/with_replies` renders reply threads, including the parent tweets
@@ -111,7 +149,8 @@ export class Scheduler {
             if (!tweet.reply_to_handles?.length || parentBudget.remaining <= 0) continue;
             if (!needsParentEnrichment(tweet.id)) continue;
             parentBudget.remaining--;
-            await this.enrichParent(tweet.id, tweet.status_url, account.username);
+            await this.enrichParent(tweet.id, tweet.status_url, account.username, signal);
+            signal.throwIfAborted();
           }
 
           page++;
@@ -133,6 +172,7 @@ export class Scheduler {
           }
         }
 
+        signal.throwIfAborted();
         updateAccountFetch(account.username, {
           displayName: profile?.name,
           avatarUrl: profile?.avatarUrl ?? undefined,
@@ -140,12 +180,13 @@ export class Scheduler {
         log(`@${account.username}: ${parsed} tweet(s) across ${page} page(s)`);
         return { parsed, inserted: parsed };
       } catch (err: any) {
+        signal.throwIfAborted();
         const msg = errorMessage(err);
         log.error(`@${account.username} FAILED: ${msg}`);
         updateAccountFetch(account.username, { error: msg, upstreamUnavailable: isInstanceFailure(err) });
         return { parsed: 0, inserted: 0 };
       }
-    });
+    }, signal);
 
     const totalTweets = results.reduce((sum, result) => sum + result.parsed, 0);
     const totalInserted = results.reduce((sum, result) => sum + result.inserted, 0);
@@ -154,16 +195,26 @@ export class Scheduler {
     const elapsed = ((Date.now() - cycleStart) / 1000).toFixed(1);
     log(`Cycle complete — ${totalTweets} tweet(s) parsed, ${totalInserted} upserted (${elapsed}s)`);
     } finally {
+      this.clearWatchdog();
+      this.cycleAbort = null;
       this.running = false;
     }
   }
 
-  private async fetchPageWithRetry(path: string, username: string): Promise<FetchedPage> {
+  private async fetchPageWithRetry(path: string, username: string, signal: AbortSignal): Promise<FetchedPage> {
     for (let attempt = 1; attempt <= 3; attempt++) {
-      await this.waitForStartSlot();
+      signal.throwIfAborted();
+      await abortable(this.waitForStartSlot(), signal);
+      signal.throwIfAborted();
+      this.progress();
       try {
-        return await this.fetcher.fetchPage(path);
+        const result = await abortable(this.fetcher.fetchPage(path), signal);
+        signal.throwIfAborted();
+        this.progress();
+        return result;
       } catch (err: any) {
+        signal.throwIfAborted();
+        this.progress();
         const msg = errorMessage(err);
         const rateLimited = msg.includes('429') || msg.toLowerCase().includes('rate');
         if (!rateLimited || attempt === 3) throw err;
@@ -175,19 +226,21 @@ export class Scheduler {
     throw new Error(`@${username} returned no HTML`);
   }
 
-  private async enrichParent(replyId: string, statusUrl: string | null, username: string) {
+  private async enrichParent(replyId: string, statusUrl: string | null, username: string, signal: AbortSignal) {
     if (!statusUrl) {
       storeParentTweet(replyId, null, 'unavailable');
       return;
     }
     try {
       const path = new URL(statusUrl).pathname;
-      const { html, baseUrl } = await this.fetchPageWithRetry(path, username);
+      const { html, baseUrl } = await this.fetchPageWithRetry(path, username, signal);
+      signal.throwIfAborted();
       const parent = parseParentTweet(html, baseUrl);
       storeParentTweet(replyId, parent, parent ? 'found' : 'unavailable');
       if (parent?.avatarUrl) this.imageCache.prefetch([parent.avatarUrl]);
       log(`@${username}: parent context ${parent ? 'found' : 'unavailable'} for ${replyId}`);
     } catch (err) {
+      signal.throwIfAborted();
       storeParentTweet(replyId, null, 'failed');
       log.warn(`@${username}: parent context failed for ${replyId}: ${String(err)}`);
     }
@@ -203,11 +256,13 @@ export class Scheduler {
   private async runWorkers<T>(
     accounts: AccountRow[],
     work: (account: AccountRow, index: number) => Promise<T>,
+    signal: AbortSignal,
   ): Promise<T[]> {
     const results = new Array<T>(accounts.length);
     let nextIndex = 0;
     const worker = async () => {
       while (true) {
+        signal.throwIfAborted();
         const index = nextIndex++;
         if (index >= accounts.length) return;
         results[index] = await work(accounts[index], index);
@@ -215,6 +270,29 @@ export class Scheduler {
     };
     await Promise.all(Array.from({ length: Math.min(CONCURRENCY, accounts.length) }, worker));
     return results;
+  }
+
+  private clearWatchdog() {
+    if (this.watchdog) clearTimeout(this.watchdog);
+    this.watchdog = null;
+  }
+
+  private progress() {
+    const controller = this.cycleAbort;
+    if (!controller || controller.signal.aborted) return;
+    this.lastProgressAt = Date.now();
+    this.clearWatchdog();
+    this.watchdog = setTimeout(() => {
+      if (this.cycleAbort !== controller || controller.signal.aborted) return;
+      this.stalled = true;
+      const error = new InstanceUnavailableError(
+        `Refresh stalled: no request progress for ${this.stallTimeoutMs / 60_000} minutes; service restart required`,
+      );
+      log.error(error.message);
+      controller.abort(error);
+      this.onStall(error);
+    }, this.stallTimeoutMs);
+    this.watchdog.unref();
   }
 }
 
