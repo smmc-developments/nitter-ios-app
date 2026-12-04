@@ -1,39 +1,41 @@
-/* Material 3 color roles, with Nitter's warm terracotta as the seed color. */
+/* Material 3 color roles: neutral slate surfaces with restrained blue accents. */
 :root {
   color-scheme: light;
-  --md-sys-color-primary: #984734;
+  --md-sys-color-primary: #365f9e;
   --md-sys-color-on-primary: #ffffff;
-  --md-sys-color-primary-container: #ffdbd0;
-  --md-sys-color-on-primary-container: #3d0800;
-  --md-sys-color-secondary: #77574e;
+  --md-sys-color-primary-container: #e4ecfb;
+  --md-sys-color-on-primary-container: #172f54;
+  --md-sys-color-secondary: #526279;
   --md-sys-color-on-secondary: #ffffff;
-  --md-sys-color-secondary-container: #ffdbd0;
-  --md-sys-color-on-secondary-container: #2c150f;
-  --md-sys-color-tertiary: #6b5d2f;
-  --md-sys-color-tertiary-container: #f4e1a7;
-  --md-sys-color-on-tertiary-container: #231b00;
+  --md-sys-color-secondary-container: #e5eaf2;
+  --md-sys-color-on-secondary-container: #26354b;
+  --md-sys-color-tertiary: #586779;
+  --md-sys-color-tertiary-container: #e8edf3;
+  --md-sys-color-on-tertiary-container: #2c3a4b;
+  --md-sys-color-warning-container: #fff0cd;
+  --md-sys-color-on-warning-container: #5e4300;
   --md-sys-color-error: #b3261e;
   --md-sys-color-error-container: #f9dedc;
   --md-sys-color-on-error-container: #410e0b;
-  --md-sys-color-surface: #fff8f6;
+  --md-sys-color-surface: #f8fafc;
   --md-sys-color-surface-container-lowest: #ffffff;
-  --md-sys-color-surface-container-low: #fff1ed;
-  --md-sys-color-surface-container: #fbe9e3;
-  --md-sys-color-surface-container-high: #f5e3de;
-  --md-sys-color-surface-container-highest: #efddd8;
-  --md-sys-color-on-surface: #231917;
-  --md-sys-color-on-surface-variant: #53433f;
-  --md-sys-color-outline: #85736e;
-  --md-sys-color-outline-variant: #d8c2bb;
-  --md-sys-color-inverse-surface: #392e2a;
-  --md-sys-color-inverse-on-surface: #ffece6;
-  --md-sys-color-scrim: #140c0a;
+  --md-sys-color-surface-container-low: #f1f5f9;
+  --md-sys-color-surface-container: #e8edf4;
+  --md-sys-color-surface-container-high: #e2e8f0;
+  --md-sys-color-surface-container-highest: #d9e1ec;
+  --md-sys-color-on-surface: #192332;
+  --md-sys-color-on-surface-variant: #4b596c;
+  --md-sys-color-outline: #758399;
+  --md-sys-color-outline-variant: #cbd4e1;
+  --md-sys-color-inverse-surface: #293548;
+  --md-sys-color-inverse-on-surface: #f1f5f9;
+  --md-sys-color-scrim: #090e16;
   --md-sys-shape-corner-small: 8px;
   --md-sys-shape-corner-medium: 12px;
   --md-sys-shape-corner-large: 16px;
   --md-sys-shape-corner-extra-large: 28px;
-  --md-sys-elevation-1: 0 1px 2px rgb(35 25 23 / 12%), 0 1px 3px 1px rgb(35 25 23 / 5%);
-  --md-sys-elevation-2: 0 2px 6px 2px rgb(35 25 23 / 8%), 0 1px 2px rgb(35 25 23 / 14%);
+  --md-sys-elevation-1: 0 1px 2px rgb(15 23 42 / 12%), 0 1px 3px 1px rgb(15 23 42 / 5%);
+  --md-sys-elevation-2: 0 2px 6px 2px rgb(15 23 42 / 8%), 0 1px 2px rgb(15 23 42 / 14%);
   --md-sys-motion-standard: 180ms cubic-bezier(.2, 0, 0, 1);
   font-family: "Roboto Variable", "Roboto", system-ui, sans-serif;
   font-synthesis: none;
@@ -47,63 +49,67 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --md-sys-color-primary: #ffb5a0;
-  --md-sys-color-on-primary: #5c1d0d;
-  --md-sys-color-primary-container: #7b3320;
-  --md-sys-color-on-primary-container: #ffdbd0;
-  --md-sys-color-secondary: #e7bdb0;
-  --md-sys-color-on-secondary: #442a23;
-  --md-sys-color-secondary-container: #5d4037;
-  --md-sys-color-on-secondary-container: #ffdbd0;
-  --md-sys-color-tertiary: #d7c58f;
-  --md-sys-color-tertiary-container: #52461a;
-  --md-sys-color-on-tertiary-container: #f4e1a7;
+  --md-sys-color-primary: #a9c7ff;
+  --md-sys-color-on-primary: #112f5d;
+  --md-sys-color-primary-container: #233e67;
+  --md-sys-color-on-primary-container: #dce7ff;
+  --md-sys-color-secondary: #b9c5d6;
+  --md-sys-color-on-secondary: #243248;
+  --md-sys-color-secondary-container: #303e52;
+  --md-sys-color-on-secondary-container: #e2e9f4;
+  --md-sys-color-tertiary: #bec8d6;
+  --md-sys-color-tertiary-container: #2e3b4b;
+  --md-sys-color-on-tertiary-container: #e4ebf3;
+  --md-sys-color-warning-container: #4b3c1b;
+  --md-sys-color-on-warning-container: #f5dea7;
   --md-sys-color-error: #f2b8b5;
   --md-sys-color-error-container: #8c1d18;
   --md-sys-color-on-error-container: #f9dedc;
-  --md-sys-color-surface: #1a1110;
-  --md-sys-color-surface-container-lowest: #140c0a;
-  --md-sys-color-surface-container-low: #231917;
-  --md-sys-color-surface-container: #271d1a;
-  --md-sys-color-surface-container-high: #322824;
-  --md-sys-color-surface-container-highest: #3d322f;
-  --md-sys-color-on-surface: #f1dfd9;
-  --md-sys-color-on-surface-variant: #d8c2bb;
-  --md-sys-color-outline: #a08c86;
-  --md-sys-color-outline-variant: #53433f;
-  --md-sys-color-inverse-surface: #f1dfd9;
-  --md-sys-color-inverse-on-surface: #392e2a;
+  --md-sys-color-surface: #10151d;
+  --md-sys-color-surface-container-lowest: #0c1118;
+  --md-sys-color-surface-container-low: #171e28;
+  --md-sys-color-surface-container: #1d2531;
+  --md-sys-color-surface-container-high: #252f3d;
+  --md-sys-color-surface-container-highest: #2f3a4a;
+  --md-sys-color-on-surface: #e3e9f2;
+  --md-sys-color-on-surface-variant: #b9c3d2;
+  --md-sys-color-outline: #8693a6;
+  --md-sys-color-outline-variant: #3d4b5f;
+  --md-sys-color-inverse-surface: #e3e9f2;
+  --md-sys-color-inverse-on-surface: #293548;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]):not([data-theme="dark"]) {
     color-scheme: dark;
-    --md-sys-color-primary: #ffb5a0;
-    --md-sys-color-on-primary: #5c1d0d;
-    --md-sys-color-primary-container: #7b3320;
-    --md-sys-color-on-primary-container: #ffdbd0;
-    --md-sys-color-secondary: #e7bdb0;
-    --md-sys-color-on-secondary: #442a23;
-    --md-sys-color-secondary-container: #5d4037;
-    --md-sys-color-on-secondary-container: #ffdbd0;
-    --md-sys-color-tertiary: #d7c58f;
-    --md-sys-color-tertiary-container: #52461a;
-    --md-sys-color-on-tertiary-container: #f4e1a7;
+    --md-sys-color-primary: #a9c7ff;
+    --md-sys-color-on-primary: #112f5d;
+    --md-sys-color-primary-container: #233e67;
+    --md-sys-color-on-primary-container: #dce7ff;
+    --md-sys-color-secondary: #b9c5d6;
+    --md-sys-color-on-secondary: #243248;
+    --md-sys-color-secondary-container: #303e52;
+    --md-sys-color-on-secondary-container: #e2e9f4;
+    --md-sys-color-tertiary: #bec8d6;
+    --md-sys-color-tertiary-container: #2e3b4b;
+    --md-sys-color-on-tertiary-container: #e4ebf3;
+    --md-sys-color-warning-container: #4b3c1b;
+    --md-sys-color-on-warning-container: #f5dea7;
     --md-sys-color-error: #f2b8b5;
     --md-sys-color-error-container: #8c1d18;
     --md-sys-color-on-error-container: #f9dedc;
-    --md-sys-color-surface: #1a1110;
-    --md-sys-color-surface-container-lowest: #140c0a;
-    --md-sys-color-surface-container-low: #231917;
-    --md-sys-color-surface-container: #271d1a;
-    --md-sys-color-surface-container-high: #322824;
-    --md-sys-color-surface-container-highest: #3d322f;
-    --md-sys-color-on-surface: #f1dfd9;
-    --md-sys-color-on-surface-variant: #d8c2bb;
-    --md-sys-color-outline: #a08c86;
-    --md-sys-color-outline-variant: #53433f;
-    --md-sys-color-inverse-surface: #f1dfd9;
-    --md-sys-color-inverse-on-surface: #392e2a;
+    --md-sys-color-surface: #10151d;
+    --md-sys-color-surface-container-lowest: #0c1118;
+    --md-sys-color-surface-container-low: #171e28;
+    --md-sys-color-surface-container: #1d2531;
+    --md-sys-color-surface-container-high: #252f3d;
+    --md-sys-color-surface-container-highest: #2f3a4a;
+    --md-sys-color-on-surface: #e3e9f2;
+    --md-sys-color-on-surface-variant: #b9c3d2;
+    --md-sys-color-outline: #8693a6;
+    --md-sys-color-outline-variant: #3d4b5f;
+    --md-sys-color-inverse-surface: #e3e9f2;
+    --md-sys-color-inverse-on-surface: #293548;
   }
 }
 
@@ -244,7 +250,7 @@ time { max-width: 136px; text-align: right; font-variant-numeric: tabular-nums; 
 .media-grid .media-thumb:focus-visible { z-index: 1; outline-offset: -4px; }
 .media.single { display: block; width: 100%; max-height: 480px; margin: 16px 0; border-radius: var(--md-sys-shape-corner-large); background: #000; }
 .quote .media-grid, .quote .media.single { margin: 4px 0; border-radius: var(--md-sys-shape-corner-medium); }
-.lightbox { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; overflow: hidden; background: rgb(12 8 7 / 96%); color: #ffffff; backdrop-filter: blur(12px); cursor: zoom-out; }
+.lightbox { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; overflow: hidden; background: rgb(6 10 16 / 96%); color: #ffffff; backdrop-filter: blur(12px); cursor: zoom-out; }
 .lightbox-stage { display: grid; place-items: center; cursor: zoom-in; touch-action: none; }
 .lightbox[data-dragging="true"] .lightbox-stage { cursor: grabbing; }
 .lightbox img { max-width: min(calc(100vw - 48px), 1280px); max-height: calc(100dvh - 144px); object-fit: contain; border-radius: 16px; box-shadow: 0 16px 48px rgb(0 0 0 / 40%); user-select: none; -webkit-user-drag: none; touch-action: none; transition: transform var(--md-sys-motion-standard); will-change: transform; }
@@ -331,7 +337,7 @@ input::placeholder { color: var(--md-sys-color-on-surface-variant); opacity: .85
 .log-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; color: var(--md-sys-color-on-surface-variant); font-size: 12px; }
 .log-meta time { max-width: none; margin: 0; text-align: left; }
 .log-badge { padding: 3px 8px; border-radius: 6px; color: var(--md-sys-color-on-primary-container); background: var(--md-sys-color-primary-container); font-size: 10px; font-weight: 700; letter-spacing: .5px; }
-.level-warn .log-badge { color: var(--md-sys-color-on-tertiary-container); background: var(--md-sys-color-tertiary-container); }
+.level-warn .log-badge { color: var(--md-sys-color-on-warning-container); background: var(--md-sys-color-warning-container); }
 .level-error .log-badge { color: var(--md-sys-color-on-error-container); background: var(--md-sys-color-error-container); }
 .level-debug .log-badge { color: var(--md-sys-color-on-surface-variant); background: var(--md-sys-color-surface-container-highest); }
 .log-scope { font-weight: 500; }

@@ -252,12 +252,12 @@ test('system appearance follows the device while an explicit light theme remains
     preference.matches = true;
     act(() => handlers.forEach(handler => handler()));
     expect(document.documentElement.dataset.theme).toBe('system');
-    expect(meta.content).toBe('#1a1110');
+    expect(meta.content).toBe('#10151d');
     fireEvent.click(screen.getByRole('radio', { name: 'Light' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     act(() => handlers.forEach(handler => handler()));
     expect(document.documentElement.dataset.theme).toBe('light');
-    expect(meta.content).toBe('#fff8f6');
+    expect(meta.content).toBe('#f8fafc');
   } finally { meta.remove(); }
 });
 

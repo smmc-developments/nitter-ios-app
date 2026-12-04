@@ -15,7 +15,7 @@ function savedTheme(): Theme {
 function applyTheme(theme: Theme) {
   document.documentElement.dataset.theme = theme;
   const dark = theme === 'dark' || (theme === 'system' && window.matchMedia?.('(prefers-color-scheme: dark)').matches);
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#1a1110' : '#fff8f6');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#10151d' : '#f8fafc');
 }
 
 function useLoad<T>(loader: () => Promise<T>, dependencies: unknown[] = []) {
