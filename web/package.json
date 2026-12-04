@@ -10,11 +10,12 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@fontsource-variable/roboto": "^5.3.0",
     "@vitejs/plugin-react": "^6.0.4",
-    "vite": "^8.1.5",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "react-router-dom": "^7.1.1"
+    "react-router-dom": "^7.1.1",
+    "vite": "^8.1.5"
   },
   "devDependencies": {
     "@emnapi/core": "1.11.2",

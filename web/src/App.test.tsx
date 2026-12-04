@@ -208,3 +208,103 @@ test('regular retweets still show the original post and the reposting label with
   expect(screen.getByText('Original author')).toBeInTheDocument();
   expect(screen.queryByRole('region', { name: 'Original post' })).not.toBeInTheDocument();
 });
+
+test.each([
+  ['/account/nasa', 'Accounts'],
+  ['/tweet/nasa/1234567890', 'Feed'],
+  ['/settings', 'Settings'],
+])('keeps both navigation layouts in sync on %s', async (path, destination) => {
+  mockTweets();
+  render(<MemoryRouter initialEntries={[path]}><App /></MemoryRouter>);
+  for (const name of ['Primary navigation', 'Mobile navigation']) {
+    const navigation = screen.getByRole('navigation', { name });
+    expect(within(navigation).getByRole('link', { name: destination })).toHaveAttribute('aria-current', 'page');
+    expect(navigation.querySelectorAll('[aria-current="page"]')).toHaveLength(1);
+    expect(navigation.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+  }
+  expect(screen.getByRole('link', { name: 'Skip to content' })).toHaveAttribute('href', '#main-content');
+  expect(screen.getByRole('main')).toHaveAttribute('id', 'main-content');
+});
+
+test('segmented appearance settings save the theme without changing connection settings behavior', () => {
+  render(<MemoryRouter initialEntries={['/settings']}><App /></MemoryRouter>);
+  expect(screen.getByRole('radio', { name: 'System' })).toBeChecked();
+  fireEvent.change(screen.getByLabelText('Server URL'), { target: { value: 'https://reader.example/' } });
+  fireEvent.change(screen.getByLabelText('API key'), { target: { value: '  test-key  ' } });
+  fireEvent.click(screen.getByRole('radio', { name: 'Dark' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  expect(localStorage.getItem('nitter.theme')).toBe('dark');
+  expect(localStorage.getItem('nitter.server')).toBe('https://reader.example');
+  expect(localStorage.getItem('nitter.apiKey')).toBe('test-key');
+  expect(document.documentElement.dataset.theme).toBe('dark');
+  expect(screen.getByRole('status')).toHaveTextContent('Settings saved');
+});
+
+test('system appearance follows the device while an explicit light theme remains light', () => {
+  const handlers: Array<() => void> = [];
+  const preference = { matches: false, addEventListener: vi.fn((_event, handler) => handlers.push(handler)), removeEventListener: vi.fn() };
+  vi.stubGlobal('matchMedia', vi.fn(() => preference));
+  const meta = document.createElement('meta');
+  meta.name = 'theme-color';
+  document.head.append(meta);
+  try {
+    render(<MemoryRouter initialEntries={['/settings']}><App /></MemoryRouter>);
+    preference.matches = true;
+    act(() => handlers.forEach(handler => handler()));
+    expect(document.documentElement.dataset.theme).toBe('system');
+    expect(meta.content).toBe('#1a1110');
+    fireEvent.click(screen.getByRole('radio', { name: 'Light' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    act(() => handlers.forEach(handler => handler()));
+    expect(document.documentElement.dataset.theme).toBe('light');
+    expect(meta.content).toBe('#fff8f6');
+  } finally { meta.remove(); }
+});
+
+test('photo previews contain keyboard focus and restore it on close', async () => {
+  mockTweets({ ...tweet, photoURLs: ['https://reader.example/one.jpg', 'https://reader.example/two.jpg'] });
+  render(<MemoryRouter><App /></MemoryRouter>);
+  const thumbnail = (await screen.findByRole('img', { name: 'Post attachment 1' })).closest('button')!;
+  thumbnail.focus();
+  fireEvent.click(thumbnail);
+  const close = screen.getByRole('button', { name: 'Close preview' });
+  expect(close).toHaveFocus();
+  fireEvent.keyDown(window, { key: 'Tab', shiftKey: true });
+  expect(screen.getByRole('button', { name: 'Next image' })).toHaveFocus();
+  fireEvent.keyDown(window, { key: 'Tab' });
+  expect(close).toHaveFocus();
+  fireEvent.keyDown(window, { key: 'ArrowRight' });
+  expect(screen.getByRole('img', { name: 'Post attachment 2 of 2' })).toBeInTheDocument();
+  fireEvent.keyDown(window, { key: 'Escape' });
+  expect(screen.queryByRole('dialog', { name: 'Image preview' })).not.toBeInTheDocument();
+  expect(thumbnail).toHaveFocus();
+});
+
+test('account controls remain labelled and add/remove only after their normal actions', async () => {
+  let accounts = [{ username: 'nasa', display_name: 'NASA', avatar_url: null, fetch_error: null }];
+  const fetch = vi.fn().mockImplementation((url: string, options?: RequestInit) => {
+    if (options?.method === 'POST') accounts = [...accounts, { username: 'esa', display_name: 'ESA', avatar_url: null, fetch_error: null }];
+    if (options?.method === 'DELETE') accounts = accounts.filter(account => account.username !== 'esa');
+    return Promise.resolve({ ok: true, json: () => Promise.resolve(accounts) });
+  });
+  vi.stubGlobal('fetch', fetch);
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  render(<MemoryRouter initialEntries={['/accounts']}><App /></MemoryRouter>);
+  expect(await screen.findByText('NASA')).toBeInTheDocument();
+  expect(screen.getByLabelText('Import accounts from CSV')).toHaveAttribute('type', 'file');
+  fireEvent.change(screen.getByLabelText('Add a profile'), { target: { value: 'esa' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+  const profile = (await screen.findByText('ESA')).closest('article')!;
+  expect(fetch).toHaveBeenCalledWith('/api/accounts', expect.objectContaining({ method: 'POST', body: JSON.stringify({ username: 'esa' }) }));
+  fireEvent.click(within(profile).getByRole('button', { name: 'Remove' }));
+  await waitFor(() => expect(screen.queryByText('ESA')).not.toBeInTheDocument());
+  expect(fetch).toHaveBeenCalledWith('/api/accounts/esa', expect.objectContaining({ method: 'DELETE' }));
+});
+
+test('connection errors use error feedback rather than a success confirmation', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 503, json: async () => ({ error: 'Server is unavailable' }) }));
+  render(<MemoryRouter initialEntries={['/settings']}><App /></MemoryRouter>);
+  fireEvent.click(screen.getByRole('button', { name: 'Test connection' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Server is unavailable');
+  expect(screen.getByRole('alert')).toHaveAttribute('data-tone', 'error');
+});

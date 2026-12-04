@@ -37,6 +37,8 @@ open Nitter.xcodeproj
 
 ## Web App
 
+The web app uses Material 3 color roles, tonal surfaces, rounded cards, and self-hosted Roboto typography. Navigation adapts from a desktop drawer to a tablet rail and a mobile bottom bar. Light, dark, and system appearance settings, keyboard focus states, reduced-motion support, and touch-friendly controls are included.
+
 The Docker image serves the web app at the server root. Set `WEB_USERNAME` and `WEB_PASSWORD` to protect it with the browser's HTTP Basic login prompt. These credentials protect only the web pages and assets; `/api` continues to use `API_KEY`, which must be entered under **Settings** on first use and is stored only in that browser.
 
 Both web credential variables must be set together or both left empty. For local frontend development, start the server on port 3000 and run:
