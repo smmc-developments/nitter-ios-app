@@ -11,6 +11,7 @@ import type { ImageCache } from './image-cache.js';
 import { createLogger, errorMessage } from './logger.js';
 import { InstanceUnavailableError, isInstanceFailure } from './upstream-errors.js';
 import { abortable } from './async-control.js';
+import { readQuotedTweet } from './quoted-tweet.js';
 
 const CONCURRENCY = parsePositiveInt(process.env.FETCH_CONCURRENCY, 2);
 const REQUEST_START_INTERVAL_MS = parsePositiveInt(process.env.FETCH_START_INTERVAL_MS, 1_000);
@@ -312,6 +313,8 @@ function mediaUrls(
   const urls: Array<string | null> = [result.account?.avatarUrl ?? null];
   for (const tweet of tweets) {
     urls.push(tweet.avatar_url, tweet.video_poster_url);
+    const quote = readQuotedTweet(tweet.quoted_tweet);
+    if (quote) urls.push(quote.avatarUrl, quote.videoPosterUrl, ...quote.photoUrls);
     if (tweet.photo_urls) {
       try {
         urls.push(...JSON.parse(tweet.photo_urls) as string[]);

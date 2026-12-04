@@ -36,6 +36,14 @@ time { text-align: right; max-width: 140px; }
 .context { margin: 0 0 10px 56px; color: var(--accent); }
 .parent, .quote { margin: 14px 0 14px 56px; padding: 12px 14px; display: grid; gap: 4px; border: 1px solid var(--line); border-radius: 8px; font-size: .86rem; }
 .parent { border-left: 3px solid var(--accent); }
+.quote { white-space: pre-wrap; overflow-wrap: anywhere; }
+.quote .tweet-text { margin: 6px 0; }
+.quote .media-grid, .quote .media.single { margin: 8px 0; }
+.quote-label { color: var(--muted); font-size: .72rem; }
+.original-post { gap: 8px; background: color-mix(in srgb, var(--wash) 25%, transparent); }
+.original-post .tweet-head { grid-template-columns: 32px minmax(0, 1fr) auto; gap: 8px; }
+.original-post .avatar { width: 32px; height: 32px; }
+.original-post .thread-link { justify-self: start; padding-block: 4px; }
 .media-grid { margin: 14px 0; display: grid; gap: 3px; grid-template-columns: repeat(2, 1fr); border-radius: 10px; overflow: hidden; background: var(--wash); }
 .media-grid.count-1 { grid-template-columns: 1fr; }
 .media-grid .media-thumb { min-height: 170px; padding: 0; border-radius: 0; display: grid; place-items: center; background: var(--wash); cursor: zoom-in; }
@@ -112,6 +120,7 @@ output { color: var(--muted); }
   .avatar { width: 40px; height: 40px; }
   time { grid-column: 2; text-align: left; margin-top: -10px; }
   .parent, .quote { margin-left: 0; }
+  .original-post .tweet-head { grid-template-columns: 32px minmax(0, 1fr); }
   .metrics { gap: 12px; }
   .add-account, .settings { margin: 18px; padding: 18px; }
   .account { padding-inline: 18px; }

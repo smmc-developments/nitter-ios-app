@@ -13,6 +13,7 @@ process.env.NITTER_BASE_URL = 'https://nitter.example/nitter/';
 
 const { createRouter } = await import('../src/routes.js');
 const database = await import('../src/db.js');
+assert.equal(database.default.name, join(dataDir, 'nitter.db'));
 
 test.after(() => {
   database.default.close();
@@ -222,8 +223,60 @@ test('timeline route emits decodable defaults for malformed legacy rows', async 
       isPinned: false,
       quotedText: null,
       quotedHandle: null,
+      quotedTweet: null,
       parent: null,
     }]);
+  });
+});
+
+test('cached quote originals survive storage and receive canonical links and signed media URLs', async () => {
+  const { parseTimeline } = await import('../src/parser.js');
+  database.addAccount('quoteauthor');
+  const [tweet] = parseTimeline(`<div class="timeline-item" data-username="quoteauthor">
+    <a class="tweet-link" href="/quoteauthor/status/333"></a><div class="tweet-body">
+      <div class="tweet-header"><a class="username">@quoteauthor</a></div><div class="tweet-content">Comment</div>
+      <div class="quote"><a class="quote-link" href="/original/status/222#m"></a>
+        <a class="fullname">Original Author</a><a class="username">@original</a><img class="avatar mini" src="/pic/avatar.jpg">
+        <div class="quote-text">Original post</div>
+        <div class="attachments">
+          <div class="attachment"><a class="still-image"><img src="/pic/original.jpg"></a></div>
+          <div class="attachment"><video poster="/pic/poster.jpg"><source src="/video/original.mp4"></video></div>
+        </div>
+      </div>
+    </div></div>`, 'quoteauthor', 'https://old-instance.example').tweets;
+  database.upsertTweet(tweet);
+  assert.ok(database.getTimeline('quoteauthor', 10)[0].quoted_tweet);
+  assert.equal(database.getAccount('original'), undefined, 'Quoted authors need not be followed');
+  const { app } = setup();
+  await withServer(app, async base => {
+    for (const path of ['/api/timeline/quoteauthor', '/api/feed']) {
+      const response = await fetch(base + path);
+      const body = await response.json() as { tweets: Array<Record<string, any>> };
+      const post = body.tweets.find(post => post.id === '333')!;
+      assert.equal(post.text, 'Comment');
+      assert.equal(post.quotedTweet.id, '222');
+      assert.equal(post.quotedTweet.authorName, 'Original Author');
+      assert.equal(post.quotedTweet.text, 'Original post');
+      assert.equal(post.quotedTweet.statusURL, 'https://nitter.example/nitter/original/status/222');
+      for (const [field, source] of [
+        ['avatarURL', '/pic/avatar.jpg'], ['videoPosterURL', '/pic/poster.jpg'], ['videoURL', '/video/original.mp4'],
+      ]) {
+        const url = new URL(post.quotedTweet[field]);
+        assert.equal(url.origin, base);
+        assert.equal(url.pathname, '/api/proxy');
+        assert.equal(url.searchParams.get('url'), 'https://old-instance.example' + source);
+        assert.ok(url.searchParams.get('sig'));
+      }
+      assert.equal(new URL(post.quotedTweet.photoURLs[0]).searchParams.get('url'), 'https://old-instance.example/pic/original.jpg');
+    }
+  });
+  database.default.prepare('UPDATE tweets SET quoted_tweet = ? WHERE id = ?').run('{bad', '333');
+  await withServer(app, async base => {
+    const response = await fetch(base + '/api/timeline/quoteauthor');
+    const body = await response.json() as { tweets: Array<Record<string, unknown>> };
+    assert.equal(response.status, 200);
+    assert.equal(body.tweets[0].quotedTweet, null);
+    assert.equal(body.tweets[0].quotedText, 'Original post');
   });
 });
 

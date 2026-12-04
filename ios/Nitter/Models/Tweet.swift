@@ -10,6 +10,19 @@ struct TweetPreview: Hashable, Sendable, Codable {
     let statusURL: URL?
 }
 
+struct QuotedTweet: Hashable, Sendable, Codable {
+    let id: String
+    let authorName: String
+    let authorHandle: String
+    let avatarURL: URL?
+    let date: Date?
+    let text: String
+    let statusURL: URL?
+    let photoURLs: [URL]
+    let videoPosterURL: URL?
+    let videoURL: URL?
+}
+
 struct Tweet: Identifiable, Hashable, Sendable, Codable {
     /// Status id as decimal string (stable across instances).
     let id: String
@@ -38,6 +51,8 @@ struct Tweet: Identifiable, Hashable, Sendable, Codable {
     let quotedText: String?
     /// Handle of the quoted tweet's author, if any.
     let quotedHandle: String?
+    /// Original post embedded beneath a quote-post, including its own media.
+    let quotedTweet: QuotedTweet?
     /// Immediate parent tweet when this post is a reply.
     let parent: TweetPreview?
 
@@ -60,6 +75,7 @@ struct Tweet: Identifiable, Hashable, Sendable, Codable {
         isPinned: Bool = false,
         quotedText: String? = nil,
         quotedHandle: String? = nil,
+        quotedTweet: QuotedTweet? = nil,
         parent: TweetPreview? = nil
     ) {
         self.id = id
@@ -80,6 +96,7 @@ struct Tweet: Identifiable, Hashable, Sendable, Codable {
         self.isPinned = isPinned
         self.quotedText = quotedText
         self.quotedHandle = quotedHandle
+        self.quotedTweet = quotedTweet
         self.parent = parent
     }
 }

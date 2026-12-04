@@ -11,6 +11,7 @@ import { isAllowedImageUrl, isAllowedVideoUrl, type ImageCache } from './image-c
 import { createLogger, errorMessage, getLogs, LOG_LEVELS, type LogLevel } from './logger.js';
 import { shareBaseUrl } from './instances.js';
 import { MediaNotFoundError } from './media-errors.js';
+import { readQuotedTweet } from './quoted-tweet.js';
 
 interface FetchScheduler {
   readonly isRunning: boolean;
@@ -245,6 +246,7 @@ function statusUrl(row: TweetRow): string | null {
 function formatTweet(row: TweetRow, baseUrl?: string) {
   const proxy = baseUrl ? (url: string | null) => url ? proxyUrl(baseUrl, url, proxySecret) : null : (url: string | null) => url;
   const proxyArr = baseUrl ? (urls: string[]) => urls.map(u => proxyUrl(baseUrl, u, proxySecret)) : (urls: string[]) => urls;
+  const quote = readQuotedTweet(row.quoted_tweet);
   return {
     id: row.id,
     authorName: row.author_name ?? '',
@@ -264,6 +266,18 @@ function formatTweet(row: TweetRow, baseUrl?: string) {
     isPinned: row.is_pinned === 1,
     quotedText: row.quoted_text,
     quotedHandle: row.quoted_handle,
+    quotedTweet: quote ? {
+      id: quote.id,
+      statusURL: `${nitterBaseUrl}/${quote.authorHandle}/status/${quote.id}`,
+      authorName: quote.authorName,
+      authorHandle: quote.authorHandle,
+      avatarURL: proxy(quote.avatarUrl),
+      date: quote.date,
+      text: quote.text,
+      photoURLs: proxyArr(quote.photoUrls),
+      videoPosterURL: proxy(quote.videoPosterUrl),
+      videoURL: proxy(quote.videoUrl),
+    } : null,
     parent: row.parent_id ? {
       id: row.parent_id,
       statusURL: row.parent_status_url,

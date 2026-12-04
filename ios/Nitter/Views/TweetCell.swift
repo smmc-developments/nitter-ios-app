@@ -4,8 +4,6 @@ import AVKit
 
 struct TweetCell: View {
     let tweet: Tweet
-    @State private var showPhotoGallery = false
-    @State private var galleryStartIndex = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -30,7 +28,15 @@ struct TweetCell: View {
                         .font(.body)
                         .fixedSize(horizontal: false, vertical: true)
 
-                    if let quotedText = tweet.quotedText {
+                    TweetMediaView(
+                        photoURLs: tweet.photoURLs,
+                        videoPosterURL: tweet.videoPosterURL,
+                        videoURL: tweet.videoURL
+                    )
+
+                    if let quote = tweet.quotedTweet {
+                        quotedPreview(quote)
+                    } else if let quotedText = tweet.quotedText {
                         VStack(alignment: .leading, spacing: 2) {
                             if let handle = tweet.quotedHandle {
                                 Text("@\(handle)").font(.caption).fontWeight(.semibold)
@@ -42,12 +48,58 @@ struct TweetCell: View {
                         .overlay(RoundedRectangle(cornerRadius: 8).stroke(.quaternary))
                     }
 
-                    media
                     statsRow
                 }
             }
         }
         .padding(.vertical, 4)
+    }
+
+    private func quotedPreview(_ quote: QuotedTweet) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Original post")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            HStack(alignment: .top, spacing: 8) {
+                CachedAsyncImage(url: quote.avatarURL) { image in
+                    image.resizable().scaledToFill()
+                } placeholder: {
+                    Image(systemName: "person.crop.circle.fill")
+                        .resizable()
+                        .foregroundStyle(.tertiary)
+                }
+                .frame(width: 28, height: 28)
+                .clipShape(Circle())
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(quote.authorName).font(.caption).fontWeight(.semibold)
+                    Text("@\(quote.authorHandle)").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 2)
+                if let date = quote.date {
+                    Text(date, style: .relative).font(.caption2).foregroundStyle(.tertiary)
+                }
+            }
+            if !quote.text.isEmpty {
+                LinkedText(value: quote.text)
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            TweetMediaView(
+                photoURLs: quote.photoURLs,
+                videoPosterURL: quote.videoPosterURL,
+                videoURL: quote.videoURL
+            )
+            if let url = quote.statusURL {
+                Link("Open original post", destination: url)
+                    .font(.caption)
+                    .buttonStyle(.borderless)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(.quaternary))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Original post")
     }
 
     private func parentPreview(_ parent: TweetPreview) -> some View {
@@ -124,41 +176,6 @@ struct TweetCell: View {
         }
     }
 
-    @ViewBuilder
-    private var media: some View {
-        if !tweet.photoURLs.isEmpty {
-            let photos = Array(tweet.photoURLs.prefix(4))
-            let columns = photos.count == 1
-                ? [GridItem(.flexible())]
-                : [GridItem(.flexible(), spacing: 4), GridItem(.flexible(), spacing: 4)]
-            LazyVGrid(columns: columns, spacing: 4) {
-                ForEach(Array(photos.enumerated()), id: \.offset) { index, url in
-                    Button {
-                        galleryStartIndex = index
-                        showPhotoGallery = true
-                    } label: {
-                        CachedAsyncImage(url: url) { image in
-                            image
-                                .resizable()
-                                .scaledToFit()
-                        } placeholder: {
-                            Color("MediaPlaceholder")
-                        }
-                        .frame(maxWidth: .infinity, alignment: .center)
-                        .frame(height: photos.count == 1 ? 320 : 170)
-                        .cornerRadius(8)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .fullScreenCover(isPresented: $showPhotoGallery) {
-                PhotoGalleryView(photos: photos, startIndex: galleryStartIndex)
-            }
-        } else if let poster = tweet.videoPosterURL {
-            TweetVideoView(posterURL: poster, videoURL: tweet.videoURL)
-        }
-    }
-
     private var statsRow: some View {
         HStack(spacing: 20) {
             statView(systemImage: "bubble", count: tweet.replyCount)
@@ -190,6 +207,48 @@ struct TweetCell: View {
         HStack(spacing: 4) {
             Image(systemName: systemImage)
             if count > 0 { Text(count.formatted()) }
+        }
+    }
+}
+
+private struct TweetMediaView: View {
+    let photoURLs: [URL]
+    let videoPosterURL: URL?
+    let videoURL: URL?
+    @State private var showPhotoGallery = false
+    @State private var galleryStartIndex = 0
+
+    var body: some View {
+        if !photoURLs.isEmpty {
+            let photos = Array(photoURLs.prefix(4))
+            let columns = photos.count == 1
+                ? [GridItem(.flexible())]
+                : [GridItem(.flexible(), spacing: 4), GridItem(.flexible(), spacing: 4)]
+            LazyVGrid(columns: columns, spacing: 4) {
+                ForEach(Array(photos.enumerated()), id: \.offset) { index, url in
+                    Button {
+                        galleryStartIndex = index
+                        showPhotoGallery = true
+                    } label: {
+                        CachedAsyncImage(url: url) { image in
+                            image
+                                .resizable()
+                                .scaledToFit()
+                        } placeholder: {
+                            Color("MediaPlaceholder")
+                        }
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .frame(height: photos.count == 1 ? 320 : 170)
+                        .cornerRadius(8)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .fullScreenCover(isPresented: $showPhotoGallery) {
+                PhotoGalleryView(photos: photos, startIndex: galleryStartIndex)
+            }
+        } else if let poster = videoPosterURL {
+            TweetVideoView(posterURL: poster, videoURL: videoURL)
         }
     }
 }

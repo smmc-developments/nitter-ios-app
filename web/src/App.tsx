@@ -184,7 +184,7 @@ function Lightbox({ images, index, onClose }: { images: string[]; index: number;
   </div>;
 }
 
-function Media({ tweet }: { tweet: Tweet }) {
+function Media({ tweet }: { tweet: Pick<Tweet, 'photoURLs' | 'videoPosterURL' | 'videoURL'> }) {
   const [preview, setPreview] = useState<{ images: string[]; index: number } | null>(null);
   if (tweet.videoURL) return <video className="media single" controls preload="metadata" poster={tweet.videoPosterURL ?? undefined} src={tweet.videoURL} />;
   if (!tweet.photoURLs.length) return null;
@@ -195,6 +195,31 @@ function Media({ tweet }: { tweet: Tweet }) {
     </div>
     {preview && <Lightbox images={preview.images} index={preview.index} onClose={() => setPreview(null)} />}
   </>;
+}
+
+function TweetHeader({ tweet }: { tweet: Pick<Tweet, 'authorHandle' | 'authorName' | 'avatarURL' | 'date'> }) {
+  const handle = (tweet.authorHandle ?? '').replace(/^@/, '');
+  return <div className="tweet-head">
+    <div className="avatar">{tweet.avatarURL ? <img src={tweet.avatarURL} alt="" /> : handle.slice(0, 1).toUpperCase()}</div>
+    <div className="identity"><strong>{tweet.authorName || handle}</strong><span>@{handle}</span></div>
+    <time>{formatDate(tweet.date)}</time>
+  </div>;
+}
+
+function QuotedPost({ tweet }: { tweet: Tweet }) {
+  const quote = tweet.quotedTweet;
+  if (quote) return <section className="quote original-post" aria-label="Original post">
+    <span className="quote-label">Original post</span>
+    <TweetHeader tweet={quote} />
+    {quote.text && <div className="tweet-text">{richText(quote.text)}</div>}
+    <Media tweet={quote} />
+    <Link className="thread-link" to={`/tweet/${encodeURIComponent(quote.authorHandle)}/${encodeURIComponent(quote.id)}`}>Open original post</Link>
+  </section>;
+  // Older servers and cached rows still supply the original text-only fields.
+  return tweet.quotedText ? <section className="quote" aria-label="Original post">
+    {tweet.quotedHandle && <strong>@{tweet.quotedHandle.replace(/^@/, '')}</strong>}
+    <div className="tweet-text">{richText(tweet.quotedText)}</div>
+  </section> : null;
 }
 
 function ShareButton({ url }: { url: string | null }) {
@@ -228,15 +253,11 @@ function TweetCard({ tweet, detail = false }: { tweet: Tweet; detail?: boolean }
   const body = <>
     {tweet.retweetedBy && <div className="context">Reposted by {tweet.retweetedBy}</div>}
     {tweet.isPinned && <div className="context">Pinned post</div>}
-    <div className="tweet-head">
-      <div className="avatar">{tweet.avatarURL ? <img src={tweet.avatarURL} alt="" /> : handle.slice(0, 1).toUpperCase()}</div>
-      <div className="identity"><strong>{tweet.authorName || handle}</strong><span>@{handle}</span></div>
-      <time>{formatDate(tweet.date)}</time>
-    </div>
+    <TweetHeader tweet={tweet} />
     {tweet.parent && <div className="parent"><strong>@{tweet.parent.authorHandle}</strong><span>{tweet.parent.text}</span></div>}
     <div className="tweet-text">{richText(tweet.text ?? '')}</div>
-    {tweet.quotedText && <div className="quote"><strong>@{tweet.quotedHandle}</strong><span>{tweet.quotedText}</span></div>}
     <Media tweet={tweet} />
+    <QuotedPost tweet={tweet} />
     <div className="metrics"><span>{tweet.replyCount} replies</span><span>{tweet.retweetCount} reposts</span><span>{tweet.likeCount} likes</span><span>{tweet.viewCount} views</span></div>
   </>;
   return <article className={`tweet ${detail ? 'detail' : ''}`}><div className="tweet-body">{body}<div className="tweet-actions">{!detail && <Link className="thread-link" to={`/tweet/${handle}/${tweet.id}`}>Open conversation</Link>}<ShareButton url={tweet.statusURL} /></div></div></article>;

@@ -74,7 +74,8 @@ enum TimelineParser {
                     normalizedText(of: $0, baseURL: baseURL)
                 },
                 quotedHandle: try body.select(".quote a.username").first()?.text()
-                    .replacingOccurrences(of: "@", with: "")
+                    .replacingOccurrences(of: "@", with: ""),
+                quotedTweet: try quotedTweet(in: body, baseURL: baseURL)
             ))
         }
 
@@ -226,6 +227,36 @@ enum TimelineParser {
         guard let text = try? body.select(".retweet-header").first()?.text(),
               !text.isEmpty else { return nil }
         return text.replacingOccurrences(of: " retweeted", with: "")
+    }
+
+    private static func quotedTweet(in body: Element, baseURL: URL) throws -> QuotedTweet? {
+        guard let quote = try body.select(".quote").first(),
+              let path = try quote.select("a.quote-link").first()?.attr("href")
+                ?? quote.select(".tweet-date a").first()?.attr("href"),
+              let url = absoluteURL(path, baseURL: baseURL, stripFragment: true),
+              let id = statusID(from: url.path),
+              let match = url.path.range(
+                of: #"/[A-Za-z0-9_]{1,15}/status/\d{1,20}/?$"#,
+                options: .regularExpression
+              ) else { return nil }
+        let handle = String(url.path[match].split(separator: "/")[0])
+        let name = try quote.select("a.fullname").first()?.text() ?? handle
+        let avatar = try quote.select("img.avatar, .tweet-avatar img, .quote-avatar img").first()?.attr("src")
+        let text = try quote.select(".quote-text").first().map {
+            normalizedText(of: $0, baseURL: baseURL)
+        } ?? ""
+        return QuotedTweet(
+            id: id,
+            authorName: name.isEmpty ? handle : name,
+            authorHandle: handle,
+            avatarURL: avatar.flatMap { absoluteURL($0, baseURL: baseURL) },
+            date: date(in: quote),
+            text: text,
+            statusURL: url,
+            photoURLs: try photoURLs(in: quote, baseURL: baseURL),
+            videoPosterURL: try videoPoster(in: quote, baseURL: baseURL),
+            videoURL: try videoURL(in: quote, baseURL: baseURL)
+        )
     }
 
     // MARK: - Text extraction (preserves line breaks)

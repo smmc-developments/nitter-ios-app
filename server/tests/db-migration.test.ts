@@ -29,4 +29,6 @@ test('migrates the legacy database without losing data', () => {
     .prepare('SELECT value FROM migration_marker')
     .get() as { value: string };
   assert.equal(marker.value, 'preserved');
+  const columns = database.default.prepare('PRAGMA table_info(tweets)').all() as Array<{ name: string }>;
+  assert.ok(columns.some(column => column.name === 'quoted_tweet'));
 });

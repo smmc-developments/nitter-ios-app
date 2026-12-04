@@ -82,6 +82,22 @@ final class TimelineCacheTests: XCTestCase {
         XCTAssertEqual(entry?.timeline.tweets.first?.text, "persisted")
     }
 
+    func testQuotedOriginalRoundTripsAndOlderCachedTweetsStillDecode() throws {
+        let quote = QuotedTweet(
+            id: "222", authorName: "Original", authorHandle: "original", avatarURL: nil,
+            date: nil, text: "Original post", statusURL: URL(string: "https://xnotme.com/original/status/222"),
+            photoURLs: [URL(string: "https://reader.example/photo.jpg")!], videoPosterURL: nil, videoURL: nil
+        )
+        let post = Tweet(id: "111", authorName: "Alice", authorHandle: "alice", text: "Comment", quotedTweet: quote)
+        let data = try JSONEncoder().encode(post)
+        XCTAssertEqual(try JSONDecoder().decode(Tweet.self, from: data).quotedTweet, quote)
+        var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        legacy.removeValue(forKey: "quotedTweet")
+        let old = try JSONDecoder().decode(Tweet.self, from: JSONSerialization.data(withJSONObject: legacy))
+        XCTAssertNil(old.quotedTweet)
+        XCTAssertEqual(old.text, "Comment")
+    }
+
     func testRemoveAll() async {
         let cache = TimelineCache(directory: directory, freshTTL: 60, maxAge: 3600)
         await cache.store(sampleTimeline(), for: "NASA")

@@ -8,6 +8,12 @@ export interface ParentTweet {
   text: string;
 }
 
+export interface QuotedTweet extends ParentTweet {
+  photoURLs: string[];
+  videoPosterURL: string | null;
+  videoURL: string | null;
+}
+
 export interface Tweet {
   id: string;
   authorName: string | null;
@@ -27,6 +33,7 @@ export interface Tweet {
   isPinned: boolean;
   quotedText: string | null;
   quotedHandle: string | null;
+  quotedTweet?: QuotedTweet | null;
   parent: ParentTweet | null;
 }
 

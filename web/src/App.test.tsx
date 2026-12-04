@@ -146,3 +146,65 @@ test('disables sharing when a post has no link', async () => {
   render(<MemoryRouter><App /></MemoryRouter>);
   expect(await screen.findByRole('button', { name: 'Share' })).toBeDisabled();
 });
+
+const original = {
+  id: '987654321',
+  authorName: 'European Space Agency',
+  authorHandle: 'ESA',
+  avatarURL: 'https://reader.example/api/proxy?avatar',
+  date: '2026-09-29T11:00:00Z',
+  text: 'The original launch announcement\nhttps://example.com/launch',
+  statusURL: 'https://xnotme.com/ESA/status/987654321',
+  photoURLs: ['https://reader.example/api/proxy?original-photo'],
+  videoPosterURL: null,
+  videoURL: null,
+};
+
+test.each(['/', '/account/nasa', '/tweet/nasa/1234567890'])('shows the complete original beneath a quote-post on %s', async path => {
+  mockTweets({ ...tweet, text: 'My comment on the launch', quotedText: original.text, quotedHandle: 'ESA', quotedTweet: original });
+  render(<MemoryRouter initialEntries={[path]}><App /></MemoryRouter>);
+  const quote = await screen.findByRole('region', { name: 'Original post' });
+  expect(screen.getByText('My comment on the launch')).toBeInTheDocument();
+  expect(within(quote).getByText('European Space Agency')).toBeInTheDocument();
+  expect(within(quote).getByText('@ESA')).toBeInTheDocument();
+  expect(within(quote).getByRole('link', { name: 'https://example.com/launch' })).toHaveAttribute('href', 'https://example.com/launch');
+  expect(within(quote).getByRole('link', { name: 'Open original post' })).toHaveAttribute('href', '/tweet/ESA/987654321');
+  expect(within(quote).getByRole('img', { name: 'Post attachment 1' })).toHaveAttribute('src', original.photoURLs[0]);
+  expect(screen.getAllByRole('button', { name: 'Share' })).toHaveLength(1);
+  fireEvent.click(within(quote).getByRole('img', { name: 'Post attachment 1' }).closest('button')!);
+  expect(screen.getByRole('dialog', { name: 'Image preview' })).toBeInTheDocument();
+  expect(screen.getByRole('img', { name: 'Post attachment 1 of 1' })).toHaveAttribute('src', original.photoURLs[0]);
+});
+
+test('a media-only quoted video uses the original video and poster rather than the comment media', async () => {
+  mockTweets({
+    ...tweet,
+    photoURLs: ['https://reader.example/comment.jpg'],
+    quotedTweet: { ...original, text: '', photoURLs: [], videoURL: 'https://reader.example/original.mp4', videoPosterURL: 'https://reader.example/original-poster.jpg' },
+  });
+  render(<MemoryRouter><App /></MemoryRouter>);
+  const quote = await screen.findByRole('region', { name: 'Original post' });
+  const video = quote.querySelector('video')!;
+  expect(video).toHaveAttribute('src', 'https://reader.example/original.mp4');
+  expect(video).toHaveAttribute('poster', 'https://reader.example/original-poster.jpg');
+  expect(video).toHaveAttribute('controls');
+  expect(screen.getByRole('img', { name: 'Post attachment 1' })).toHaveAttribute('src', 'https://reader.example/comment.jpg');
+});
+
+test('older cached quotes keep their text and links without showing a missing handle', async () => {
+  mockTweets({ ...tweet, quotedText: 'Original text\nhttps://example.com/original', quotedHandle: null });
+  render(<MemoryRouter><App /></MemoryRouter>);
+  const quote = await screen.findByRole('region', { name: 'Original post' });
+  expect(quote).toHaveTextContent('Original text');
+  expect(quote).not.toHaveTextContent('@null');
+  expect(quote).not.toHaveTextContent('@undefined');
+  expect(within(quote).getByRole('link', { name: 'https://example.com/original' })).toHaveAttribute('href', 'https://example.com/original');
+});
+
+test('regular retweets still show the original post and the reposting label without a quote wrapper', async () => {
+  mockTweets({ ...tweet, authorName: 'Original author', authorHandle: 'original', retweetedBy: 'NASA' });
+  render(<MemoryRouter><App /></MemoryRouter>);
+  expect(await screen.findByText('Reposted by NASA')).toBeInTheDocument();
+  expect(screen.getByText('Original author')).toBeInTheDocument();
+  expect(screen.queryByRole('region', { name: 'Original post' })).not.toBeInTheDocument();
+});

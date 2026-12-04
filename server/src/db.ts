@@ -135,6 +135,7 @@ const parentColumns: Array<[string, string]> = [
   ['parent_fetched_at', 'TEXT'],
 ];
 if (!tweetColumns.has('video_url')) db.exec('ALTER TABLE tweets ADD COLUMN video_url TEXT');
+if (!tweetColumns.has('quoted_tweet')) db.exec('ALTER TABLE tweets ADD COLUMN quoted_tweet TEXT');
 for (const [name, type] of parentColumns) {
   if (!tweetColumns.has(name)) db.exec(`ALTER TABLE tweets ADD COLUMN ${name} ${type}`);
 }
@@ -279,6 +280,7 @@ export interface TweetRow {
   is_pinned: number;
   quoted_text: string | null;
   quoted_handle: string | null;
+  quoted_tweet?: string | null;
   reply_to_handles?: string[];
   parent_state?: string | null;
   parent_id?: string | null;
@@ -336,8 +338,8 @@ export function upsertTweet(tweet: Omit<TweetRow, 'fetched_at'>) {
   const upsertContent = db.prepare(`
     INSERT INTO tweets (id, account_username, author_name, author_handle, avatar_url,
       date, text_content, status_url, reply_count, retweet_count, like_count, view_count,
-      photo_urls, video_poster_url, video_url, retweeted_by, is_pinned, quoted_text, quoted_handle)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      photo_urls, video_poster_url, video_url, retweeted_by, is_pinned, quoted_text, quoted_handle, quoted_tweet)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET
       account_username=excluded.account_username, author_name=excluded.author_name,
       author_handle=excluded.author_handle, avatar_url=excluded.avatar_url,
@@ -348,7 +350,7 @@ export function upsertTweet(tweet: Omit<TweetRow, 'fetched_at'>) {
       video_poster_url=excluded.video_poster_url, video_url=excluded.video_url,
       retweeted_by=excluded.retweeted_by,
       is_pinned=excluded.is_pinned, quoted_text=excluded.quoted_text,
-      quoted_handle=excluded.quoted_handle, fetched_at=datetime('now')
+      quoted_handle=excluded.quoted_handle, quoted_tweet=excluded.quoted_tweet, fetched_at=datetime('now')
   `);
   const upsertMembership = db.prepare(`
     INSERT INTO tweet_timelines (account_username, tweet_id, retweeted_by, is_pinned)
@@ -364,7 +366,7 @@ export function upsertTweet(tweet: Omit<TweetRow, 'fetched_at'>) {
       tweet.avatar_url, tweet.date, tweet.text_content, tweet.status_url,
       tweet.reply_count, tweet.retweet_count, tweet.like_count, tweet.view_count,
       tweet.photo_urls, tweet.video_poster_url, tweet.video_url, tweet.retweeted_by,
-      tweet.is_pinned, tweet.quoted_text, tweet.quoted_handle
+      tweet.is_pinned, tweet.quoted_text, tweet.quoted_handle, tweet.quoted_tweet ?? null
     );
     upsertMembership.run(
       tweet.account_username, tweet.id, tweet.retweeted_by, tweet.is_pinned,

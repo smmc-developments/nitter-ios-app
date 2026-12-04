@@ -254,6 +254,7 @@ struct ServerTweet: Decodable {
     let isPinned: Bool
     let quotedText: String?
     let quotedHandle: String?
+    let quotedTweet: ServerQuotedTweet?
     let parent: ServerTweetPreview?
 
     enum CodingKeys: String, CodingKey {
@@ -262,7 +263,7 @@ struct ServerTweet: Decodable {
         case date, text, statusURL
         case replyCount, retweetCount, likeCount, viewCount
         case photoURLs, videoPosterURL, videoURL, retweetedBy
-        case isPinned, quotedText, quotedHandle, parent
+        case isPinned, quotedText, quotedHandle, quotedTweet, parent
     }
 
     func toTweet() -> Tweet {
@@ -285,6 +286,7 @@ struct ServerTweet: Decodable {
             isPinned: isPinned,
             quotedText: quotedText,
             quotedHandle: quotedHandle,
+            quotedTweet: quotedTweet?.toQuotedTweet(),
             parent: parent?.toTweetPreview()
         )
     }
@@ -300,6 +302,34 @@ struct ServerTweet: Decodable {
         formatter.dateFormat = "MMM d, yyyy · h:mm a 'UTC'"
         formatter.timeZone = TimeZone(identifier: "UTC")
         return formatter.date(from: s)
+    }
+}
+
+struct ServerQuotedTweet: Decodable {
+    let id: String
+    let authorName: String
+    let authorHandle: String
+    let avatarURL: String?
+    let date: String?
+    let text: String
+    let statusURL: String?
+    let photoURLs: [String]
+    let videoPosterURL: String?
+    let videoURL: String?
+
+    func toQuotedTweet() -> QuotedTweet {
+        QuotedTweet(
+            id: id,
+            authorName: authorName,
+            authorHandle: authorHandle,
+            avatarURL: avatarURL.flatMap(URL.init(string:)),
+            date: date.flatMap(ServerTweet.parseDate),
+            text: text,
+            statusURL: statusURL.flatMap(URL.init(string:)),
+            photoURLs: photoURLs.compactMap(URL.init(string:)),
+            videoPosterURL: videoPosterURL.flatMap(URL.init(string:)),
+            videoURL: videoURL.flatMap(URL.init(string:))
+        )
     }
 }
 

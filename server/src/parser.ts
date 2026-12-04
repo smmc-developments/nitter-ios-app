@@ -2,6 +2,7 @@ import * as cheerio from 'cheerio';
 import type { TweetRow } from './db.js';
 import { normalizeTweetDate } from './dates.js';
 import { createLogger } from './logger.js';
+import type { QuotedTweetSnapshot } from './quoted-tweet.js';
 
 // Port of Nitter/TimelineParser.swift selectors to Cheerio.
 // Selectors follow upstream Nitter templates (views/tweet.nim, views/timeline.nim).
@@ -106,33 +107,12 @@ export function parseTimeline(html: string, accountUsername: string, baseUrl = N
     // Pinned.
     const isPinned = body.find('.pinned').length > 0 ? 1 : 0;
 
-    // Photos (top-level only, not inside quotes).
-    const photoUrls: string[] = [];
-    body.children('.attachments').find('.attachment a.still-image img').each((_, img) => {
-      const src = $(img).attr('src');
-      if (src) photoUrls.push(resolve(src));
-    });
-
-    // Video poster and source. Current Nitter uses a download link with an
-    // image poster; older instances render a video/source element directly.
-    const videoAttachment = body.children('.attachments').find('.attachment').filter((_, attachment) =>
-      $(attachment).find('video, a.video-download').length > 0
-    ).first();
-    const rawPoster = videoAttachment.find('video').first().attr('poster')
-      ?? videoAttachment.find('img').first().attr('src')
-      ?? null;
-    const videoPoster = rawPoster ? resolve(rawPoster) : null;
-    const video = videoAttachment.find('video').first();
-    const rawVideo = video.find('source[type="video/mp4"]').first().attr('src')
-      ?? video.find('source').first().attr('src')
-      ?? video.attr('src')
-      ?? videoAttachment.find('a.video-download').first().attr('href')
-      ?? null;
-    const videoUrl = rawVideo ? resolveVideoUrl(rawVideo, baseUrl) : null;
+    const media = parseMedia($, body, baseUrl);
 
     // Quote.
-    const quoteText = body.find('.quote .quote-text').first().text().trim() || null;
+    const quoteText = normalizedText($, body.find('.quote .quote-text').first(), baseUrl) || null;
     const quoteHandle = body.find('.quote a.username').first().text().replace('@', '').trim() || null;
+    const quotedTweet = parseQuotedTweet($, body, baseUrl);
 
     // Stats.
     const stats = { replies: 0, retweets: 0, likes: 0, views: 0 };
@@ -170,13 +150,14 @@ export function parseTimeline(html: string, accountUsername: string, baseUrl = N
       retweet_count: stats.retweets,
       like_count: stats.likes,
       view_count: stats.views,
-      photo_urls: photoUrls.length ? JSON.stringify(photoUrls) : null,
-      video_poster_url: videoPoster,
-      video_url: videoUrl,
+      photo_urls: media.photoUrls.length ? JSON.stringify(media.photoUrls) : null,
+      video_poster_url: media.videoPosterUrl,
+      video_url: media.videoUrl,
       retweeted_by: retweetedBy,
       is_pinned: isPinned,
       quoted_text: quoteText,
       quoted_handle: quoteHandle,
+      quoted_tweet: quotedTweet ? JSON.stringify(quotedTweet) : null,
       reply_to_handles: replyToHandles,
     });
   });
@@ -191,6 +172,57 @@ export function parseTimeline(html: string, accountUsername: string, baseUrl = N
 
   const nextCursor = $('.show-more a[href*="cursor="]').last().attr('href') ?? null;
   return { tweets, account, nextCursor };
+}
+
+// Only direct attachment groups belong to this post, never a nested quote.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function parseMedia($: any, body: any, baseUrl: string) {
+  const photoUrls: string[] = [];
+  const attachments = body.children('.attachments');
+  attachments.find('.attachment a.still-image img').each((_: number, img: any) => {
+    const src = $(img).attr('src');
+    if (src) photoUrls.push(resolveUrl(src, baseUrl));
+  });
+  const attachment = attachments.find('.attachment').filter((_: number, element: any) =>
+    $(element).find('video, a.video-download').length > 0
+  ).first();
+  const video = attachment.find('video').first();
+  const poster = video.attr('poster') ?? attachment.find('img').first().attr('src') ?? null;
+  const source = video.find('source[type="video/mp4"]').first().attr('src')
+    ?? video.find('source').first().attr('src') ?? video.attr('src')
+    ?? attachment.find('a.video-download').first().attr('href') ?? null;
+  return {
+    photoUrls,
+    videoPosterUrl: poster ? resolveUrl(poster, baseUrl) : null,
+    videoUrl: source ? resolveVideoUrl(source, baseUrl) : null,
+  };
+}
+
+// Quote cards use tweet-name-row rather than tweet-header on current Nitter.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function parseQuotedTweet($: any, body: any, baseUrl: string): QuotedTweetSnapshot | null {
+  const quote = body.find('.quote').first();
+  if (!quote.length) return null;
+  const link = quote.find('a.quote-link').first().attr('href')
+    ?? quote.find('.tweet-date a').first().attr('href');
+  if (!link) return null;
+  let url: URL;
+  try { url = new URL(link, baseUrl); } catch { return null; }
+  const match = url.pathname.match(/\/([A-Za-z0-9_]{1,15})\/status\/(\d{1,20})\/?$/);
+  if (!match) return null;
+  const authorHandle = match[1];
+  const avatar = quote.find('img.avatar, .tweet-avatar img, .quote-avatar img').first().attr('src');
+  url.hash = '';
+  return {
+    id: match[2],
+    statusUrl: url.href,
+    authorName: quote.find('a.fullname').first().text().trim() || authorHandle,
+    authorHandle,
+    avatarUrl: avatar ? resolveUrl(avatar, baseUrl) : null,
+    date: normalizeTweetDate(quote.find('.tweet-date a').first().attr('title') ?? ''),
+    text: normalizedText($, quote.find('.quote-text').first(), baseUrl),
+    ...parseMedia($, quote, baseUrl),
+  };
 }
 
 export function parseConversation(
