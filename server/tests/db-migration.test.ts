@@ -31,4 +31,7 @@ test('migrates the legacy database without losing data', () => {
   assert.equal(marker.value, 'preserved');
   const columns = database.default.prepare('PRAGMA table_info(tweets)').all() as Array<{ name: string }>;
   assert.ok(columns.some(column => column.name === 'quoted_tweet'));
+  for (const name of ['parent_photo_urls', 'parent_video_poster_url', 'parent_video_url']) {
+    assert.ok(columns.some(column => column.name === name));
+  }
 });

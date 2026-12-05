@@ -27,7 +27,32 @@ test('quotes preserve original author, date, link, text, and media separately fr
   assert.ok(tweet.video_url, 'The outer post retains its own video');
 });
 
-test('media-only quotes keep their original video and expand links without leaking media into the comment', () => {
+for (const wrapped of [false, true]) test(`${wrapped ? 'wrapped' : 'legacy direct'} quoted photos stay separate from the comment attachments`, () => {
+  const media = `<div class="attachments"><div class="gallery-row">
+    <div class="attachment"><a class="still-image"><img src="/pic/original-one.jpg"></a></div>
+    <div class="attachment"><a class="still-image"><img src="/pic/original-two.jpg"></a></div>
+  </div></div>`;
+  const html = `<div class="timeline-item" data-username="alice">
+    <a class="tweet-link" href="/alice/status/111"></a><div class="tweet-body">
+      <div class="tweet-header"><a class="username">@alice</a></div>
+      <div class="tweet-content">My comment</div>
+      <div class="attachments"><div class="attachment"><a class="still-image"><img src="/pic/comment.jpg"></a></div></div>
+      <div class="quote quote-big"><a class="quote-link" href="/original/status/222#m"></a>
+        <div class="tweet-name-row"><a class="fullname">Original Author</a><a class="username">@original</a></div>
+        <div class="quote-text">Original pictures</div>
+        ${wrapped ? `<div class="quote-media-container">${media}</div>` : media}
+      </div>
+    </div></div>`;
+  const tweet = parseTimeline(html, 'alice', 'https://instance.example').tweets[0];
+  assert.deepEqual(JSON.parse(tweet.photo_urls!), ['https://instance.example/pic/comment.jpg']);
+  assert.deepEqual(readQuotedTweet(tweet.quoted_tweet)?.photoUrls, [
+    'https://instance.example/pic/original-one.jpg',
+    'https://instance.example/pic/original-two.jpg',
+  ]);
+  assert.equal(tweet.video_url, null);
+});
+
+for (const wrapped of [false, true]) test(`${wrapped ? 'wrapped' : 'legacy direct'} media-only quotes keep their original video separate from the comment`, () => {
   const html = `<div class="timeline-item" data-username="alice">
     <a class="tweet-link" href="/alice/status/111"></a><div class="tweet-body">
       <div class="tweet-header"><a class="username">@alice</a></div>
@@ -36,9 +61,11 @@ test('media-only quotes keep their original video and expand links without leaki
       <div class="quote"><a class="quote-link" href="/original/status/222#m"></a>
         <div class="tweet-name-row"><a class="fullname">Original Author</a><a class="username">@original</a></div>
         <div class="quote-text"></div>
+        ${wrapped ? '<div class="quote-media-container">' : ''}
         <div class="attachments"><div class="attachment"><img src="/pic/video-poster.jpg">
           <a class="video-download" href="/video/token/https%3A%2F%2Fvideo.twimg.com%2Foriginal.mp4"></a>
         </div></div>
+        ${wrapped ? '</div>' : ''}
       </div>
     </div></div>`;
   const tweet = parseTimeline(html, 'alice', 'https://instance.example').tweets[0];

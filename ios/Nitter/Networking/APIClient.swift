@@ -341,6 +341,9 @@ struct ServerTweetPreview: Decodable {
     let date: String?
     let text: String
     let statusURL: String?
+    let photoURLs: [String]?
+    let videoPosterURL: String?
+    let videoURL: String?
 
     func toTweetPreview() -> TweetPreview {
         TweetPreview(
@@ -350,7 +353,10 @@ struct ServerTweetPreview: Decodable {
             avatarURL: avatarURL.flatMap(URL.init(string:)),
             date: date.flatMap(ServerTweet.parseDate),
             text: text,
-            statusURL: statusURL.flatMap(URL.init(string:))
+            statusURL: statusURL.flatMap(URL.init(string:)),
+            photoURLs: (photoURLs ?? []).compactMap(URL.init(string:)),
+            videoPosterURL: videoPosterURL.flatMap(URL.init(string:)),
+            videoURL: videoURL.flatMap(URL.init(string:))
         )
     }
 }

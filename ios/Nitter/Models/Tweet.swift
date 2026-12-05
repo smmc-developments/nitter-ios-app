@@ -8,6 +8,10 @@ struct TweetPreview: Hashable, Sendable, Codable {
     let date: Date?
     let text: String
     let statusURL: URL?
+    // Optional for previews cached by app/server versions without media.
+    let photoURLs: [URL]?
+    let videoPosterURL: URL?
+    let videoURL: URL?
 }
 
 struct QuotedTweet: Hashable, Sendable, Codable {

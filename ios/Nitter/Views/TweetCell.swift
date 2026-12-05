@@ -140,6 +140,11 @@ struct TweetCell: View {
                         .lineLimit(5)
                 }
             }
+            TweetMediaView(
+                photoURLs: parent.photoURLs ?? [],
+                videoPosterURL: parent.videoPosterURL,
+                videoURL: parent.videoURL
+            )
         }
         .padding(8)
         .frame(maxWidth: .infinity, alignment: .leading)

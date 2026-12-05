@@ -160,6 +160,31 @@ const original = {
   videoURL: null,
 };
 
+test.each(['/', '/account/nasa', '/tweet/nasa/1234567890'])('reply previews show the original picture and open its lightbox on %s', async path => {
+  mockTweets({ ...tweet, parent: original });
+  render(<MemoryRouter initialEntries={[path]}><App /></MemoryRouter>);
+  const parent = await screen.findByRole('region', { name: 'Replying to' });
+  const picture = within(parent).getByRole('img', { name: 'Post attachment 1' });
+  expect(picture).toHaveAttribute('src', original.photoURLs[0]);
+  fireEvent.click(picture.closest('button')!);
+  expect(screen.getByRole('dialog', { name: 'Image preview' })).toBeInTheDocument();
+  expect(screen.getByRole('img', { name: 'Post attachment 1 of 1' })).toHaveAttribute('src', original.photoURLs[0]);
+});
+
+test('reply previews play original videos and remain compatible with older text-only parent responses', async () => {
+  mockTweets({ ...tweet, parent: { ...original, photoURLs: [], videoURL: 'https://reader.example/parent.mp4', videoPosterURL: 'https://reader.example/parent-poster.jpg' } });
+  const view = render(<MemoryRouter><App /></MemoryRouter>);
+  const parent = await screen.findByRole('region', { name: 'Replying to' });
+  expect(parent.querySelector('video')).toHaveAttribute('src', 'https://reader.example/parent.mp4');
+  expect(parent.querySelector('video')).toHaveAttribute('controls');
+  view.unmount();
+  const { photoURLs, videoPosterURL, videoURL, ...legacy } = original;
+  mockTweets({ ...tweet, parent: legacy });
+  render(<MemoryRouter><App /></MemoryRouter>);
+  expect(await screen.findByRole('region', { name: 'Replying to' })).toHaveTextContent(original.text.replace(/\s+/g, ' '));
+  expect(screen.queryByRole('img', { name: 'Post attachment 1' })).not.toBeInTheDocument();
+});
+
 test.each(['/', '/account/nasa', '/tweet/nasa/1234567890'])('shows the complete original beneath a quote-post on %s', async path => {
   mockTweets({ ...tweet, text: 'My comment on the launch', quotedText: original.text, quotedHandle: 'ESA', quotedTweet: original });
   render(<MemoryRouter initialEntries={[path]}><App /></MemoryRouter>);

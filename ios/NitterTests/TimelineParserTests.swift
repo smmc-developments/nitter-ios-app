@@ -163,30 +163,67 @@ final class TimelineParserTests: XCTestCase {
     }
 
     func testMediaOnlyQuotedVideoIsSeparateFromCommentAttachments() throws {
-        let html = """
-        <div class="timeline-item" data-username="alice"><a class="tweet-link" href="/alice/status/111"></a>
-          <div class="tweet-body"><div class="tweet-header"><a class="username">@alice</a></div>
-            <div class="tweet-content">My comment</div>
-            <div class="attachments"><div class="attachment"><a class="still-image"><img src="/pic/comment.jpg"></a></div></div>
-            <div class="quote"><a class="quote-link" href="/original/status/222#m"></a>
-              <a class="fullname">Original Author</a><div class="quote-text"></div>
-              <div class="attachments"><div class="attachment"><img src="/pic/poster.jpg">
-                <a class="video-download" href="/video/token/https%3A%2F%2Fvideo.twimg.com%2Foriginal.mp4"></a>
-              </div></div>
+        for wrapped in [false, true] {
+            let html = """
+            <div class="timeline-item" data-username="alice"><a class="tweet-link" href="/alice/status/111"></a>
+              <div class="tweet-body"><div class="tweet-header"><a class="username">@alice</a></div>
+                <div class="tweet-content">My comment</div>
+                <div class="attachments"><div class="attachment"><a class="still-image"><img src="/pic/comment.jpg"></a></div></div>
+                <div class="quote"><a class="quote-link" href="/original/status/222#m"></a>
+                  <a class="fullname">Original Author</a><div class="quote-text"></div>
+                  \(wrapped ? "<div class=\"quote-media-container\">" : "")
+                  <div class="attachments"><div class="attachment"><img src="/pic/poster.jpg">
+                    <a class="video-download" href="/video/token/https%3A%2F%2Fvideo.twimg.com%2Foriginal.mp4"></a>
+                  </div></div>
+                  \(wrapped ? "</div>" : "")
+                </div>
+              </div>
             </div>
-          </div>
-        </div>
-        """
-        let post = try XCTUnwrap(TimelineParser.parse(
-            html: html, baseURL: XCTUnwrap(URL(string: "https://instance.example"))
-        ).tweets.first)
-        XCTAssertEqual(post.text, "My comment")
-        XCTAssertEqual(post.photoURLs.map(\.absoluteString), ["https://instance.example/pic/comment.jpg"])
-        XCTAssertNil(post.videoURL)
-        XCTAssertEqual(post.quotedTweet?.text, "")
-        XCTAssertEqual(post.quotedTweet?.authorHandle, "original")
-        XCTAssertEqual(post.quotedTweet?.videoPosterURL?.absoluteString, "https://instance.example/pic/poster.jpg")
-        XCTAssertEqual(post.quotedTweet?.videoURL?.absoluteString, "https://video.twimg.com/original.mp4")
+            """
+            let post = try XCTUnwrap(TimelineParser.parse(
+                html: html, baseURL: XCTUnwrap(URL(string: "https://instance.example"))
+            ).tweets.first)
+            XCTAssertEqual(post.text, "My comment")
+            XCTAssertEqual(post.photoURLs.map(\.absoluteString), ["https://instance.example/pic/comment.jpg"])
+            XCTAssertNil(post.videoURL)
+            XCTAssertEqual(post.quotedTweet?.text, "")
+            XCTAssertEqual(post.quotedTweet?.authorHandle, "original")
+            XCTAssertEqual(post.quotedTweet?.videoPosterURL?.absoluteString, "https://instance.example/pic/poster.jpg")
+            XCTAssertEqual(post.quotedTweet?.videoURL?.absoluteString, "https://video.twimg.com/original.mp4")
+        }
+    }
+
+    func testQuotedPhotosStaySeparateFromCommentAttachmentsWithEitherMarkup() throws {
+        for wrapped in [false, true] {
+            let media = """
+            <div class="attachments"><div class="gallery-row">
+              <div class="attachment"><a class="still-image"><img src="/pic/original-one.jpg"></a></div>
+              <div class="attachment"><a class="still-image"><img src="/pic/original-two.jpg"></a></div>
+            </div></div>
+            """
+            let html = """
+            <div class="timeline-item" data-username="alice"><a class="tweet-link" href="/alice/status/111"></a>
+              <div class="tweet-body"><div class="tweet-header"><a class="username">@alice</a></div>
+                <div class="tweet-content">My comment</div>
+                <div class="attachments"><div class="attachment"><a class="still-image"><img src="/pic/comment.jpg"></a></div></div>
+                <div class="quote quote-big"><a class="quote-link" href="/original/status/222#m"></a>
+                  <a class="fullname">Original Author</a><a class="username">@original</a>
+                  <div class="quote-text">Original pictures</div>
+                  \(wrapped ? "<div class=\"quote-media-container\">\(media)</div>" : media)
+                </div>
+              </div>
+            </div>
+            """
+            let post = try XCTUnwrap(TimelineParser.parse(
+                html: html, baseURL: XCTUnwrap(URL(string: "https://instance.example"))
+            ).tweets.first)
+            XCTAssertEqual(post.photoURLs.map(\.absoluteString), ["https://instance.example/pic/comment.jpg"])
+            XCTAssertEqual(post.quotedTweet?.photoURLs.map(\.absoluteString), [
+                "https://instance.example/pic/original-one.jpg",
+                "https://instance.example/pic/original-two.jpg",
+            ])
+            XCTAssertNil(post.videoURL)
+        }
     }
 
     func testServerQuotesDecodeAndOlderServerResponsesRemainCompatible() throws {
@@ -212,6 +249,36 @@ final class TimelineParserTests: XCTestCase {
         let old = try JSONDecoder().decode(ServerTweet.self, from: JSONSerialization.data(withJSONObject: legacy)).toTweet()
         XCTAssertNil(old.quotedTweet)
         XCTAssertEqual(old.quotedText, "Original")
+    }
+
+    func testReplyParentMediaDecodesAndOlderTextOnlyPreviewsRemainCompatible() throws {
+        let json = """
+        {
+          "id":"2129107106100080734","authorName":"Jack","authorHandle":"JackRhysider","text":"A reply",
+          "replyCount":0,"retweetCount":0,"likeCount":0,"viewCount":0,"photoURLs":[],"isPinned":false,
+          "parent":{
+            "id":"2128996420044927223","authorName":"Original Author","authorHandle":"_MG_","text":"Original",
+            "photoURLs":["https://reader.example/parent.jpg"],
+            "videoPosterURL":"https://reader.example/poster.jpg","videoURL":"https://reader.example/video.mp4"
+          }
+        }
+        """
+        let data = Data(json.utf8)
+        let post = try JSONDecoder().decode(ServerTweet.self, from: data).toTweet()
+        let parent = try XCTUnwrap(post.parent)
+        XCTAssertEqual(parent.photoURLs?.first?.absoluteString, "https://reader.example/parent.jpg")
+        XCTAssertEqual(parent.videoPosterURL?.absoluteString, "https://reader.example/poster.jpg")
+        XCTAssertEqual(parent.videoURL?.absoluteString, "https://reader.example/video.mp4")
+        var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        var oldParent = try XCTUnwrap(legacy["parent"] as? [String: Any])
+        for key in ["photoURLs", "videoPosterURL", "videoURL"] { oldParent.removeValue(forKey: key) }
+        legacy["parent"] = oldParent
+        let old = try JSONDecoder().decode(ServerTweet.self, from: JSONSerialization.data(withJSONObject: legacy)).toTweet()
+        XCTAssertEqual(old.parent?.text, "Original")
+        XCTAssertEqual(old.parent?.photoURLs, [])
+        let oldCache = try JSONDecoder().decode(TweetPreview.self, from: JSONSerialization.data(withJSONObject: oldParent))
+        XCTAssertNil(oldCache.photoURLs)
+        XCTAssertEqual(oldCache.text, "Original")
     }
 
     func testCurrentVideoDownloadMarkup() throws {

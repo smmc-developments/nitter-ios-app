@@ -6,6 +6,9 @@ export interface ParentTweet {
   avatarURL: string | null;
   date: string | null;
   text: string;
+  photoURLs?: string[];
+  videoPosterURL?: string | null;
+  videoURL?: string | null;
 }
 
 export interface QuotedTweet extends ParentTweet {

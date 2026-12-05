@@ -132,6 +132,9 @@ const parentColumns: Array<[string, string]> = [
   ['parent_avatar_url', 'TEXT'],
   ['parent_date', 'TEXT'],
   ['parent_text', 'TEXT'],
+  ['parent_photo_urls', 'TEXT'],
+  ['parent_video_poster_url', 'TEXT'],
+  ['parent_video_url', 'TEXT'],
   ['parent_fetched_at', 'TEXT'],
 ];
 if (!tweetColumns.has('video_url')) db.exec('ALTER TABLE tweets ADD COLUMN video_url TEXT');
@@ -290,6 +293,9 @@ export interface TweetRow {
   parent_avatar_url?: string | null;
   parent_date?: string | null;
   parent_text?: string | null;
+  parent_photo_urls?: string | null;
+  parent_video_poster_url?: string | null;
+  parent_video_url?: string | null;
   parent_fetched_at?: string | null;
   fetched_at?: string;
 }
@@ -302,13 +308,19 @@ export interface ParentTweetSnapshot {
   avatarUrl: string | null;
   date: string | null;
   text: string;
+  photoUrls?: string[];
+  videoPosterUrl?: string | null;
+  videoUrl?: string | null;
 }
 
 export function needsParentEnrichment(tweetId: string): boolean {
   const row = db.prepare(`
-    SELECT parent_state, parent_fetched_at FROM tweets WHERE id = ?
-  `).get(tweetId) as { parent_state: string | null; parent_fetched_at: string | null } | undefined;
-  if (!row || row.parent_state === 'found' || row.parent_state === 'unavailable') return false;
+    SELECT parent_state, parent_fetched_at, parent_photo_urls FROM tweets WHERE id = ?
+  `).get(tweetId) as { parent_state: string | null; parent_fetched_at: string | null; parent_photo_urls: string | null } | undefined;
+  if (!row || row.parent_state === 'unavailable') return false;
+  // NULL identifies previews saved before media support. A fetched text-only
+  // parent stores [] so it is not requested again on every cycle.
+  if (row.parent_state === 'found') return row.parent_photo_urls === null;
   if (row.parent_state !== 'failed' || !row.parent_fetched_at) return true;
   const retry = db.prepare(`
     SELECT datetime(?) < datetime('now', '-1 hour') AS retry
@@ -321,16 +333,24 @@ export function storeParentTweet(
   parent: ParentTweetSnapshot | null,
   state: 'found' | 'unavailable' | 'failed',
 ) {
+  if (state === 'failed' && !parent) {
+    db.prepare(`UPDATE tweets SET parent_state = ?, parent_fetched_at = datetime('now') WHERE id = ?`)
+      .run(state, replyId);
+    return;
+  }
   db.prepare(`
     UPDATE tweets SET
       parent_state = ?, parent_id = ?, parent_status_url = ?,
       parent_author_name = ?, parent_author_handle = ?, parent_avatar_url = ?,
-      parent_date = ?, parent_text = ?, parent_fetched_at = datetime('now')
+      parent_date = ?, parent_text = ?, parent_photo_urls = ?,
+      parent_video_poster_url = ?, parent_video_url = ?, parent_fetched_at = datetime('now')
     WHERE id = ?
   `).run(
     state, parent?.id ?? null, parent?.statusUrl ?? null,
     parent?.authorName ?? null, parent?.authorHandle ?? null, parent?.avatarUrl ?? null,
-    parent?.date ?? null, parent?.text ?? null, replyId,
+    parent?.date ?? null, parent?.text ?? null,
+    parent ? JSON.stringify(parent.photoUrls ?? []) : null,
+    parent?.videoPosterUrl ?? null, parent?.videoUrl ?? null, replyId,
   );
 }
 

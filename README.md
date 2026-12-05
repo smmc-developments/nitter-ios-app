@@ -53,7 +53,9 @@ Vite proxies `/api` and `/health` to the local server. Run `npm run build` and `
 
 Each post has a **Share** button that copies its public Nitter link using the server's configured `NITTER_BASE_URL`, including for cached posts from a previous instance.
 
-Quote-posts show the original author's name, avatar, date, text, and attached photos/video in a separate card beneath the comment, with an **Open original post** link. The server stores this preview from the timeline HTML, so it does not add extra upstream page requests for every quote. Older cached quotes keep their text preview until their timelines are refreshed; no data reset is needed. Original-post media uses the same restricted, signed proxy as other post media.
+Quote-posts show the original author's name, avatar, date, text, and attached photos/video in a separate card beneath the comment, with an **Open original post** link. Both direct attachments and the `quote-media-container` wrapper used by current Nitter instances are supported. The server stores this preview from the timeline HTML, so it does not add extra upstream page requests for every quote. Older cached quotes keep their text preview until their timelines are refreshed; no data reset is needed. Original-post media uses the same restricted, signed proxy as other post media.
+
+Replying-to previews also include the original post's photos and video. Older text-only parent previews are repaired through the normal bounded parent-enrichment budget, without repeatedly fetching parents that genuinely have no media or deleting cached context when a retry fails.
 
 ### Automatic Nitter Instances
 

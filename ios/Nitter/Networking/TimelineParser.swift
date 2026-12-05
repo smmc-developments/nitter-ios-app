@@ -147,10 +147,16 @@ enum TimelineParser {
         return 0
     }
 
-    /// Direct `.attachments` children of the tweet body (quoted tweets have
-    /// their own nested `.attachments`, which we intentionally skip).
+    /// Only this post's attachments, including current Nitter quote-media
+    /// wrappers. Never descend into a nested quoted post.
     private static func ownAttachments(in body: Element) -> [Element] {
-        body.children().filter { $0.hasClass("attachments") }
+        body.children().flatMap { child -> [Element] in
+            if child.hasClass("attachments") { return [child] }
+            if child.hasClass("quote-media-container") {
+                return child.children().filter { $0.hasClass("attachments") }
+            }
+            return []
+        }
     }
 
     private static func photoURLs(in body: Element, baseURL: URL) throws -> [URL] {

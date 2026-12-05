@@ -3,9 +3,9 @@ import { createHmac, timingSafeEqual } from 'crypto';
 import { pipeline, Readable } from 'stream';
 import {
   listAccounts, addAccount, getAccount, removeAccount,
-  getFeed, getTimeline, type TweetRow,
+  getFeed, getTimeline, type ParentTweetSnapshot, type TweetRow,
 } from './db.js';
-import { parseConversation } from './parser.js';
+import { parseConversation, parseParentTweet } from './parser.js';
 import type { Fetcher } from './fetcher.js';
 import { isAllowedImageUrl, isAllowedVideoUrl, type ImageCache } from './image-cache.js';
 import { createLogger, errorMessage, getLogs, LOG_LEVELS, type LogLevel } from './logger.js';
@@ -119,7 +119,7 @@ router.get('/tweet/:username/:id', async (req, res) => {
     log(`GET /tweet/${username}/${tweetId} — main: ${mainTweet ? 'found' : 'missing'}, replies: ${replies.length}`);
     const baseUrl = `${req.protocol}://${req.get('host')}`;
     res.json({
-      tweet: mainTweet ? formatTweet(mainTweet, baseUrl) : null,
+      tweet: mainTweet ? formatTweet(mainTweet, baseUrl, parseParentTweet(html, instanceUrl)) : null,
       replies: replies.map(reply => formatTweet(reply, baseUrl)),
     });
   } catch (err: any) {
@@ -243,10 +243,22 @@ function statusUrl(row: TweetRow): string | null {
   return handle ? `${nitterBaseUrl}/${encodeURIComponent(handle)}/status/${encodeURIComponent(row.id)}` : null;
 }
 
-function formatTweet(row: TweetRow, baseUrl?: string) {
+function formatTweet(row: TweetRow, baseUrl?: string, parentOverride?: ParentTweetSnapshot | null) {
   const proxy = baseUrl ? (url: string | null) => url ? proxyUrl(baseUrl, url, proxySecret) : null : (url: string | null) => url;
   const proxyArr = baseUrl ? (urls: string[]) => urls.map(u => proxyUrl(baseUrl, u, proxySecret)) : (urls: string[]) => urls;
   const quote = readQuotedTweet(row.quoted_tweet);
+  const parent = parentOverride === undefined ? (row.parent_id ? {
+    id: row.parent_id,
+    statusUrl: row.parent_status_url ?? null,
+    authorName: row.parent_author_name ?? '',
+    authorHandle: row.parent_author_handle ?? '',
+    avatarUrl: row.parent_avatar_url ?? null,
+    date: row.parent_date ?? null,
+    text: row.parent_text ?? '',
+    photoUrls: parsePhotoUrls(row.parent_photo_urls ?? null),
+    videoPosterUrl: row.parent_video_poster_url ?? null,
+    videoUrl: row.parent_video_url ?? null,
+  } : null) : parentOverride;
   return {
     id: row.id,
     authorName: row.author_name ?? '',
@@ -278,14 +290,17 @@ function formatTweet(row: TweetRow, baseUrl?: string) {
       videoPosterURL: proxy(quote.videoPosterUrl),
       videoURL: proxy(quote.videoUrl),
     } : null,
-    parent: row.parent_id ? {
-      id: row.parent_id,
-      statusURL: row.parent_status_url,
-      authorName: row.parent_author_name ?? '',
-      authorHandle: row.parent_author_handle ?? '',
-      avatarURL: proxy(row.parent_avatar_url ?? null),
-      date: row.parent_date,
-      text: row.parent_text ?? '',
+    parent: parent ? {
+      id: parent.id,
+      statusURL: parent.statusUrl,
+      authorName: parent.authorName,
+      authorHandle: parent.authorHandle,
+      avatarURL: proxy(parent.avatarUrl),
+      date: parent.date,
+      text: parent.text,
+      photoURLs: proxyArr(parent.photoUrls ?? []),
+      videoPosterURL: proxy(parent.videoPosterUrl ?? null),
+      videoURL: proxy(parent.videoUrl ?? null),
     } : null,
   };
 }

@@ -279,7 +279,7 @@ function TweetCard({ tweet, detail = false }: { tweet: Tweet; detail?: boolean }
     {tweet.retweetedBy && <div className="context"><Icon name="repost" />Reposted by {tweet.retweetedBy}</div>}
     {tweet.isPinned && <div className="context"><Icon name="pin" />Pinned post</div>}
     <TweetHeader tweet={tweet} />
-    {tweet.parent && <div className="parent"><strong>@{tweet.parent.authorHandle}</strong><span>{tweet.parent.text}</span></div>}
+    {tweet.parent && <section className="parent" aria-label="Replying to"><strong>@{tweet.parent.authorHandle}</strong><span>{tweet.parent.text}</span><Media tweet={{ photoURLs: tweet.parent.photoURLs ?? [], videoPosterURL: tweet.parent.videoPosterURL ?? null, videoURL: tweet.parent.videoURL ?? null }} /></section>}
     <div className="tweet-text">{richText(tweet.text ?? '')}</div>
     <Media tweet={tweet} />
     <QuotedPost tweet={tweet} />

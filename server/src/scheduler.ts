@@ -238,7 +238,7 @@ export class Scheduler {
       signal.throwIfAborted();
       const parent = parseParentTweet(html, baseUrl);
       storeParentTweet(replyId, parent, parent ? 'found' : 'unavailable');
-      if (parent?.avatarUrl) this.imageCache.prefetch([parent.avatarUrl]);
+      if (parent) this.imageCache.prefetch([parent.avatarUrl, parent.videoPosterUrl, ...parent.photoUrls]);
       log(`@${username}: parent context ${parent ? 'found' : 'unavailable'} for ${replyId}`);
     } catch (err) {
       signal.throwIfAborted();

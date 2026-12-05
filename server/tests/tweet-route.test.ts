@@ -35,6 +35,9 @@ function setup() {
                   <a class="fullname">Parent User</a><a class="username">@parentuser</a>
                 </div>
                 <div class="tweet-content">Parent</div>
+                <div class="attachments"><div class="attachment">
+                  <a class="still-image"><img src="/pic/parent.jpg"></a>
+                </div></div>
               </div>
             </div>
           </div>
@@ -89,7 +92,7 @@ test('tweet route fetches the tweet and its replies for valid params', async () 
     assert.equal(response.status, 200);
     assert.deepEqual(fetchedPaths, ['/nasa/status/1234567890']);
     const body = await response.json() as {
-      tweet: { id: string; statusURL: string } | null;
+      tweet: { id: string; statusURL: string; parent: { id: string; photoURLs: string[] } } | null;
       replies: Array<{ id: string; authorHandle: string; statusURL: string }>;
     };
     assert.equal(body.tweet?.id, '1234567890');
@@ -98,6 +101,47 @@ test('tweet route fetches the tweet and its replies for valid params', async () 
     assert.equal(body.replies[0].authorHandle, 'replyuser');
     assert.equal(body.tweet?.statusURL, 'https://nitter.example/nitter/nasa/status/1234567890');
     assert.equal(body.replies[0].statusURL, 'https://nitter.example/nitter/replyuser/status/1234567891');
+    assert.equal(body.tweet?.parent.id, '1234567889');
+    const photo = new URL(body.tweet!.parent.photoURLs[0]);
+    assert.equal(photo.origin, base);
+    assert.equal(photo.pathname, '/api/proxy');
+    assert.equal(photo.searchParams.get('url'), 'https://upstream.example/pic/parent.jpg');
+    assert.ok(photo.searchParams.get('sig'));
+  });
+});
+
+test('cached reply parents include signed photos and video in feed and timeline responses', async () => {
+  database.addAccount('replymedia');
+  const [reply] = (await import('../src/parser.js')).parseTimeline(`<div class="timeline-item">
+    <a class="tweet-link" href="/replymedia/status/444"></a><div class="tweet-body">
+    <div class="tweet-header"><a class="username">@replymedia</a></div><div class="tweet-content">Reply</div>
+    </div></div>`, 'replymedia').tweets;
+  database.upsertTweet(reply);
+  database.storeParentTweet('444', {
+    id: '111', statusUrl: 'https://upstream.example/parent/status/111',
+    authorName: 'Parent', authorHandle: 'parent', avatarUrl: null, date: null, text: 'Original',
+    photoUrls: ['https://upstream.example/pic/parent.jpg'],
+    videoPosterUrl: 'https://upstream.example/pic/poster.jpg',
+    videoUrl: 'https://upstream.example/video/parent.mp4',
+  }, 'found');
+  const { app } = setup();
+  await withServer(app, async base => {
+    for (const path of ['/api/feed', '/api/timeline/replymedia']) {
+      const response = await fetch(base + path);
+      const body = await response.json() as { tweets: Array<Record<string, any>> };
+      const post = body.tweets.find(post => post.id === '444')!;
+      assert.deepEqual(post.photoURLs, [], 'Parent pictures must not become the reply attachments');
+      for (const [url, source] of [
+        [post.parent.photoURLs[0], '/pic/parent.jpg'],
+        [post.parent.videoPosterURL, '/pic/poster.jpg'],
+        [post.parent.videoURL, '/video/parent.mp4'],
+      ]) {
+        const signed = new URL(url);
+        assert.equal(signed.origin, base);
+        assert.equal(signed.searchParams.get('url'), 'https://upstream.example' + source);
+        assert.ok(signed.searchParams.get('sig'));
+      }
+    }
   });
 });
 
@@ -229,7 +273,7 @@ test('timeline route emits decodable defaults for malformed legacy rows', async 
   });
 });
 
-test('cached quote originals survive storage and receive canonical links and signed media URLs', async () => {
+test('refreshed wrapped quote originals replace text-only snapshots and receive signed media URLs', async () => {
   const { parseTimeline } = await import('../src/parser.js');
   database.addAccount('quoteauthor');
   const [tweet] = parseTimeline(`<div class="timeline-item" data-username="quoteauthor">
@@ -238,12 +282,17 @@ test('cached quote originals survive storage and receive canonical links and sig
       <div class="quote"><a class="quote-link" href="/original/status/222#m"></a>
         <a class="fullname">Original Author</a><a class="username">@original</a><img class="avatar mini" src="/pic/avatar.jpg">
         <div class="quote-text">Original post</div>
-        <div class="attachments">
+        <div class="quote-media-container"><div class="attachments">
           <div class="attachment"><a class="still-image"><img src="/pic/original.jpg"></a></div>
           <div class="attachment"><video poster="/pic/poster.jpg"><source src="/video/original.mp4"></video></div>
-        </div>
+        </div></div>
       </div>
     </div></div>`, 'quoteauthor', 'https://old-instance.example').tweets;
+  const staleQuote = JSON.parse(tweet.quoted_tweet!);
+  staleQuote.photoUrls = [];
+  staleQuote.videoPosterUrl = null;
+  staleQuote.videoUrl = null;
+  database.upsertTweet({ ...tweet, quoted_tweet: JSON.stringify(staleQuote) });
   database.upsertTweet(tweet);
   assert.ok(database.getTimeline('quoteauthor', 10)[0].quoted_tweet);
   assert.equal(database.getAccount('original'), undefined, 'Quoted authors need not be followed');

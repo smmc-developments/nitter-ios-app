@@ -115,10 +115,38 @@ test('stores parent context with a reply for feed delivery', () => {
     avatarUrl: null,
     date: '2026-07-20T19:00:00.000Z',
     text: 'Parent text',
+    photoUrls: ['https://nitter.click/pic/parent.jpg'],
+    videoPosterUrl: 'https://nitter.click/pic/parent-poster.jpg',
+    videoUrl: 'https://nitter.click/video/parent.mp4',
   }, 'found');
   const stored = database.getTimeline('erin', 20)[0];
   assert.equal(stored.parent_id, '111');
   assert.equal(stored.parent_text, 'Parent text');
+  assert.deepEqual(JSON.parse(stored.parent_photo_urls!), ['https://nitter.click/pic/parent.jpg']);
+  assert.equal(stored.parent_video_poster_url, 'https://nitter.click/pic/parent-poster.jpg');
+  assert.equal(stored.parent_video_url, 'https://nitter.click/video/parent.mp4');
   assert.equal(stored.video_url, reply.video_url);
   assert.equal(database.needsParentEnrichment('222'), false);
+});
+
+test('old text-only parent previews are refreshed once, with failed repairs preserving existing context', () => {
+  database.addAccount('repair');
+  database.upsertTweet({ ...tweet('repair', ''), id: '444' });
+  database.default.prepare(`UPDATE tweets SET parent_state='found', parent_id='111',
+    parent_text='Saved original', parent_photo_urls=NULL WHERE id='444'`).run();
+  assert.equal(database.needsParentEnrichment('444'), true);
+  database.storeParentTweet('444', null, 'failed');
+  const failed = database.getTimeline('repair', 20)[0];
+  assert.equal(failed.parent_id, '111');
+  assert.equal(failed.parent_text, 'Saved original');
+  assert.equal(database.needsParentEnrichment('444'), false, 'Failed repairs retain the normal retry backoff');
+  database.default.prepare(`UPDATE tweets SET parent_fetched_at=datetime('now','-2 hours') WHERE id='444'`).run();
+  assert.equal(database.needsParentEnrichment('444'), true);
+  database.storeParentTweet('444', {
+    id: '111', statusUrl: 'https://nitter.click/parent/status/111',
+    authorName: 'Parent', authorHandle: 'parent', avatarUrl: null, date: null, text: 'Saved original',
+    photoUrls: [],
+  }, 'found');
+  assert.equal(database.getTimeline('repair', 20)[0].parent_photo_urls, '[]');
+  assert.equal(database.needsParentEnrichment('444'), false, 'A genuinely text-only parent is not repeatedly fetched');
 });

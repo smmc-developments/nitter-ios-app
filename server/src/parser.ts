@@ -174,11 +174,13 @@ export function parseTimeline(html: string, accountUsername: string, baseUrl = N
   return { tweets, account, nextCursor };
 }
 
-// Only direct attachment groups belong to this post, never a nested quote.
+// Accept this post's direct attachments and the media wrapper used by current
+// Nitter quote cards, without collecting attachments from a nested quote.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function parseMedia($: any, body: any, baseUrl: string) {
   const photoUrls: string[] = [];
-  const attachments = body.children('.attachments');
+  const attachments = body.children('.attachments')
+    .add(body.children('.quote-media-container').children('.attachments'));
   attachments.find('.attachment a.still-image img').each((_: number, img: any) => {
     const src = $(img).attr('src');
     if (src) photoUrls.push(resolveUrl(src, baseUrl));
@@ -258,6 +260,9 @@ export interface ParentTweetSnapshot {
   avatarUrl: string | null;
   date: string | null;
   text: string;
+  photoUrls: string[];
+  videoPosterUrl: string | null;
+  videoUrl: string | null;
 }
 
 export function parseParentTweet(html: string, baseUrl = NITTER_BASE_URL): ParentTweetSnapshot | null {
@@ -288,6 +293,7 @@ export function parseParentTweet(html: string, baseUrl = NITTER_BASE_URL): Paren
     avatarUrl: avatar ? resolveUrl(avatar, baseUrl) : null,
     date: normalizeTweetDate(dateString),
     text: normalizedText($, body.find('.tweet-content').first(), baseUrl),
+    ...parseMedia($, body, baseUrl),
   };
 }
 

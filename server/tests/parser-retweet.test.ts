@@ -150,5 +150,33 @@ test('timeline, conversation, and parent media resolve against the host that ser
     const parent = parseParentTweet(html, base);
     assert.equal(parent?.statusUrl, base + '/alice/status/111');
     assert.equal(parent?.avatarUrl, base + '/pic/avatar.jpg');
+    assert.deepEqual(parent?.photoUrls, [base + '/pic/photo.jpg']);
+    assert.equal(parent?.videoPosterUrl, base + '/pic/poster.jpg');
+    assert.equal(parent?.videoUrl, base + '/video/clip.mp4');
   }
+});
+
+test('the Jack Rhysider reply keeps the original parent picture separate from quoted and reply media', () => {
+  const html = `<div class="conversation"><div class="before-tweet">
+    <div class="timeline-item" data-username="_MG_"><a class="tweet-link" href="/_MG_/status/2128996420044927223"></a>
+      <div class="tweet-body"><div class="tweet-header"><a class="username">@_MG_</a></div>
+        <div class="tweet-content">Original post with a picture</div>
+        <div class="attachments"><div class="attachment"><a class="still-image"><img src="/pic/parent.jpg"></a></div></div>
+        <div class="quote"><a class="quote-link" href="/other/status/333"></a>
+          <div class="attachments"><div class="attachment"><a class="still-image"><img src="/pic/nested.jpg"></a></div></div>
+        </div>
+      </div>
+    </div></div><div class="main-tweet">
+    <div class="timeline-item" data-username="JackRhysider"><a class="tweet-link" href="/JackRhysider/status/2129107106100080734"></a>
+      <div class="tweet-body"><div class="tweet-header"><a class="username">@JackRhysider</a></div>
+        <div class="tweet-content">A reply to the original</div>
+      </div>
+    </div></div></div>`;
+  const base = 'https://instance.example';
+  const parent = parseParentTweet(html, base);
+  assert.equal(parent?.id, '2128996420044927223');
+  assert.deepEqual(parent?.photoUrls, [base + '/pic/parent.jpg']);
+  const reply = parseConversation(html, 'jackrhysider', '2129107106100080734', base).tweet;
+  assert.equal(reply?.quoted_tweet, null);
+  assert.equal(reply?.photo_urls, null);
 });
