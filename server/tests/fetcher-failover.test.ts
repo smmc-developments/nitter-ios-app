@@ -10,7 +10,7 @@ import { InstanceUnavailableError } from '../src/upstream-errors.js';
 const first = 'https://first.example';
 const second = 'https://second.example';
 const third = 'https://third.example';
-const html = '<div class="timeline">Posts</div>';
+const html = '<div class="timeline"><div class="timeline-item"><div class="tweet-body"><div class="tweet-content">Post</div></div></div></div>';
 
 function apiResponse(status = 200, body = html, headers: Record<string, string> = {}) {
   return { status: () => status, ok: () => status >= 200 && status < 300, headers: () => headers, text: async () => body, dispose: async () => {} };
@@ -45,6 +45,20 @@ test('rate limits switch to another instance and preserve the requested path and
   assert.deepEqual(await fetcher.fetchPage(path), { html, baseUrl: second });
   assert.deepEqual(requested, [first + path, second + path]);
   assert.equal(await instances.select(), second);
+});
+
+test('HTTP 200 bot checks with timeline classes fail over instead of becoming successful empty feeds', async () => {
+  const requested: string[] = [];
+  const { fetcher, instances } = setup(async url => {
+    requested.push(url);
+    return apiResponse(200, url.startsWith(first)
+      ? '<title>Checking your browser</title><div class="timeline-item"><a href="/alice/with_replies?__aragorn=secret-proof">To defend Nitter from evil bots, click here to continue.</a></div>'
+      : html);
+  });
+  assert.deepEqual(await fetcher.fetchPage('/alice/with_replies'), { html, baseUrl: second });
+  assert.equal(await instances.select(), second);
+  assert.equal(requested.filter(url => url.startsWith(first)).length, 2);
+  assert.equal(requested.filter(url => url.startsWith(second)).length, 1);
 });
 
 test('same-origin anti-bot redirects are followed without logging their query tokens', async () => {

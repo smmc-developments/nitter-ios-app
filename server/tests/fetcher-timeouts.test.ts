@@ -5,7 +5,7 @@ import { NitterInstances } from '../src/instances.js';
 
 const first = 'https://first.example';
 const second = 'https://second.example';
-const html = '<div class="timeline">Posts</div>';
+const html = '<div class="timeline"><div class="timeline-item"><div class="tweet-body"><div class="tweet-content">Post</div></div></div></div>';
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
 function deferred<T>() {

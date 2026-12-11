@@ -24,7 +24,7 @@ const first = 'https://first.example';
 const second = 'https://second.example';
 const third = 'https://third.example';
 
-function setup(allBlocked = false) {
+function setup({ allBlocked = false, botCheck = false } = {}) {
   const requested: string[] = [];
   const instances = new NitterInstances({ automatic: true, baseUrl: first, discover: async () => [first, second, third] });
   const fetcher = new Fetcher(instances);
@@ -35,7 +35,7 @@ function setup(allBlocked = false) {
     requested.push(url);
     const blocked = allBlocked || url.startsWith(first);
     const username = new URL(url).pathname.split('/')[1];
-    const id = username === 'alice' ? '1234567890' : '1234567891';
+    const id = username === 'alice' ? '1234567890' : username === 'checkfeed' ? '1234567892' : '1234567891';
     const html = `<div class="timeline"><div class="timeline-item" data-username="${username}">
       <a class="tweet-link" href="/${username}/status/${id}"></a>
       <div class="tweet-body"><div class="tweet-header">
@@ -44,9 +44,13 @@ function setup(allBlocked = false) {
       </div><div class="tweet-content">New post from ${username}</div></div>
     </div></div>`;
     return {
-      status: () => blocked ? 418 : 200,
-      ok: () => !blocked,
-      text: async () => blocked ? "I'm a teapot" : html,
+      status: () => blocked && !botCheck ? 418 : 200,
+      ok: () => !blocked || botCheck,
+      text: async () => blocked
+        ? botCheck
+          ? '<title>Checking your browser</title><div class="timeline-item"><a href="?__aragorn=secret-proof">To defend Nitter from evil bots, click here to continue.</a></div>'
+          : "I'm a teapot"
+        : html,
       dispose: async () => {},
     };
   } } };
@@ -75,7 +79,7 @@ test('a normal cycle recovers accounts stuck on daily 418 backoff and ingests ne
 
 test('exhausted instance failover records the outage without imposing daily account backoff', async () => {
   database.addAccount('blocked');
-  const { requested, scheduler } = setup(true);
+  const { requested, scheduler } = setup({ allBlocked: true });
   await scheduler.run();
   assert.equal(requested.length, 3);
   const account = database.getAccount('blocked');
@@ -83,4 +87,29 @@ test('exhausted instance failover records the outage without imposing daily acco
   assert.equal(account?.consecutive_failures, 0);
   const nextCycle = selectAccountsForCycle(database.listAccounts(), 15 * 60_000, 40, Date.now() + 16 * 60_000);
   assert.ok(nextCycle.some(value => value.username === 'blocked'));
+});
+
+test('a bot-check wrapper triggers failover and ingests real posts instead of an empty success', async () => {
+  database.addAccount('checkfeed');
+  const { requested, scheduler } = setup({ botCheck: true });
+  await scheduler.run();
+  assert.ok(requested.includes(`${first}/checkfeed/with_replies`));
+  assert.ok(requested.includes(`${second}/checkfeed/with_replies`));
+  assert.equal(database.getAccount('checkfeed')?.fetch_error, null);
+  assert.equal(database.getTimeline('checkfeed', 10)[0]?.text_content, 'New post from checkfeed');
+});
+
+test('all bot checks record an upstream outage without completing backfill or changing cached posts', async () => {
+  database.addAccount('challengefeed');
+  const before = database.getFeed(100);
+  const { requested, scheduler } = setup({ allBlocked: true, botCheck: true });
+  await scheduler.run();
+  assert.equal(requested.length, 6);
+  const account = database.getAccount('challengefeed');
+  assert.match(account?.fetch_error ?? '', /Browser session expired/);
+  assert.equal(account?.backfill_complete, 0);
+  assert.equal(account?.consecutive_failures, 0);
+  assert.deepEqual(database.getFeed(100), before);
+  const nextCycle = selectAccountsForCycle(database.listAccounts(), 15 * 60_000, 40, Date.now() + 16 * 60_000);
+  assert.ok(nextCycle.some(value => value.username === 'challengefeed'));
 });
